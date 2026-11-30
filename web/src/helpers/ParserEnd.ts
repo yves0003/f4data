@@ -142,7 +142,17 @@ export class Parser {
     ) {
       const token = this._eat(this._lookahead.type);
       if (token) {
-        tokens += token.value + " ";
+        // A description written as a single quoted string (e.g. "revu"
+        // instead of bare words) tokenizes as one STRING/TRIPLE_QUOTE_STRING
+        // token whose raw value still carries its own quote marks — strip
+        // them here instead of leaking them into the description text.
+        const value =
+          token.type === "STRING"
+            ? token.value.slice(1, -1)
+            : token.type === "TRIPLE_QUOTE_STRING"
+              ? token.value.slice(3, -3)
+              : token.value;
+        tokens += value + " ";
       }
     }
     return tokens.trim();

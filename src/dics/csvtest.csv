@@ -1,0 +1,11 @@
+id,nom,ville,date_commande,montant,commande_payee
+1,Alice Martin,Paris,2026-01-12,42.50,true
+2,Karim Dupont,Lyon,2026-01-15,18.99,true
+3,Emma Bernard,Nantes,2026-02-03,76.20,false
+4,Noah Petit,Lille,2026-02-11,12.00,true
+5,Lea Robert,Bordeaux,2026-03-01,105.75,true
+6,Lucas Richard,Toulouse,2026-03-14,33.40,false
+7,Ines Moreau,Nice,2026-04-02,59.90,true
+8,Hugo Simon,Rennes,2026-04-18,8.25,true
+9,Chloe Laurent,Grenoble,2026-05-06,210.00,false
+10,Adam Michel,Strasbourg,2026-05-21,24.60,true

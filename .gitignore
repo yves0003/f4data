@@ -6,3 +6,4 @@ node_modules
 notes.txt
 .DS_Store
 issues.txt
+package-lock.json

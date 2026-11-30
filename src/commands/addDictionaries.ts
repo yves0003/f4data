@@ -11,7 +11,7 @@ export async function addAllDictionaries() {
       canSelectFiles: false,
       canSelectFolders: true,
       canSelectMany: false,
-      openLabel: "Sélectionner",
+      openLabel: vscode.l10n.t("Select"),
     });
     if (dir) {
       return dir[0].fsPath;
@@ -19,7 +19,7 @@ export async function addAllDictionaries() {
       return undefined;
     }
   } catch (error) {
-    window.showErrorMessage("error.addDictionaries");
+    window.showErrorMessage(vscode.l10n.t("Failed to add dictionaries"));
   }
 }
 

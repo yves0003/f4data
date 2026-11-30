@@ -45,25 +45,35 @@ async function loadSharedPaths(): Promise<string[]> {
   }
 }
 
-export async function loadDictionaries(paths: string[]): Promise<LoadedDictionary[]> {
+// Resolve the same set of registered paths (shared file + explicit --path
+// args) down to the individual .rd files on disk, without parsing them.
+// Used by the CLI to check mtimes cheaply before deciding to regenerate.
+export async function listRdFilePaths(paths: string[]): Promise<string[]> {
   const sharedPaths = await loadSharedPaths();
   const allPaths = [...new Set([...sharedPaths, ...paths])];
-  const result: LoadedDictionary[] = [];
+  const files: string[] = [];
 
   for (const p of allPaths) {
     const info = await stat(p).catch(() => null);
     if (!info) continue;
 
     if (info.isDirectory()) {
-      const rdFiles = await findRdFiles(p);
-      for (const filePath of rdFiles) {
-        const data = await parseRdFile(filePath);
-        result.push({ label: data.name, filePath, data });
-      }
+      files.push(...(await findRdFiles(p)));
     } else if (info.isFile() && extname(p) === ".rd") {
-      const data = await parseRdFile(p);
-      result.push({ label: data.name, filePath: p, data });
+      files.push(p);
     }
+  }
+
+  return files;
+}
+
+export async function loadDictionaries(paths: string[]): Promise<LoadedDictionary[]> {
+  const rdFiles = await listRdFilePaths(paths);
+  const result: LoadedDictionary[] = [];
+
+  for (const filePath of rdFiles) {
+    const data = await parseRdFile(filePath);
+    result.push({ label: data.name, filePath, data });
   }
 
   return result;

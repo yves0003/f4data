@@ -1,22 +1,36 @@
 // @ts-check
 import { Spec, Tokenizer } from "./Tokenizer";
 
+export type ParseError = { message: string; line: number };
+
 export class Parser {
   private _tokenizer = new Tokenizer();
   private _lookahead: ReturnType<Tokenizer["getNextToken"]> = undefined;
-  private errors: string[] = [];
+  private _lastLine = 0;
+  private errors: ParseError[] = [];
+
+  private pushError(message: string, line?: number) {
+    this.errors.push({ message, line: line ?? this._lastLine });
+  }
+
+  private _advance() {
+    const next = this._tokenizer.getNextToken();
+    if (next) this._lastLine = next.line;
+    return next;
+  }
 
   parse(string: string) {
     this.errors = [];
+    this._lastLine = 0;
     this._tokenizer.init(string);
-    this._lookahead = this._tokenizer.getNextToken();
+    this._lookahead = this._advance();
     const body = [];
     while (this._lookahead !== null) {
       try {
         body.push(this.parseStatement());
       } catch (e) {
         // This catch block is a safeguard if any unexpected throws remain
-        this.errors.push((e as Error).message);
+        this.pushError((e as Error).message);
         this._recoverFromError();
       }
     }
@@ -52,13 +66,24 @@ export class Parser {
       case "ENUM": // Add this case
         return this.parseEnum();
       default:
-        this.errors.push(
+        this.pushError(
           `Unexpected token '${this._lookahead?.value as string}' of type '${
             this._lookahead?.type as string
-          }' at line ${this._lookahead?.line as number}`
+          }'`,
+          this._lookahead?.line
         );
         //throw new Error(`Unexpected token: ${this._lookahead?.type || "Not found"}`);
-        this._recoverFromError();
+        if ((this._lookahead?.type as string) === "RBRACE") {
+          // A stray closing brace with no open table/enum at this level
+          // (e.g. the orphaned '}' of a table whose body bailed out early).
+          // _recoverFromError() stops right in front of RBRACE on purpose,
+          // for callers that are themselves about to consume it — but at
+          // the top level nothing does, so it would sit here forever and
+          // this default case would re-fire on it endlessly. Consume it.
+          this._eat("RBRACE");
+        } else {
+          this._recoverFromError();
+        }
         return null;
     }
   }
@@ -70,10 +95,9 @@ export class Parser {
     const [last_table, last_name] = allNames.slice(-1)!;
     // Require opening brace `{`
     if (this._lookahead?.type !== "LBRACE") {
-      this.errors.push(
-        `Expected '{' after enum name '${last_name || ""}' at line ${
-          this._lookahead?.line ?? "unknown"
-        }`
+      this.pushError(
+        `Expected '{' after enum name '${last_name || ""}'`,
+        this._lookahead?.line
       );
       this._recoverFromError();
       return {
@@ -155,7 +179,18 @@ export class Parser {
     ) {
       const token = this._eat(this._lookahead.type);
       if (token) {
-        tokens += token.value + " ";
+        // A description written as a single quoted string (e.g. "revu"
+        // instead of bare words) tokenizes as one STRING/TRIPLE_QUOTE_STRING
+        // token whose raw value still carries its own quote marks — strip
+        // them here, same as parseString() does, instead of leaking them
+        // into the description text.
+        const value =
+          token.type === "STRING"
+            ? token.value.slice(1, -1)
+            : token.type === "TRIPLE_QUOTE_STRING"
+              ? token.value.slice(3, -3)
+              : token.value;
+        tokens += value + " ";
       }
     }
     return tokens.trim();
@@ -170,12 +205,33 @@ export class Parser {
     return noteValue ? noteValue : "";
   }
 
+  // Enum member keys (the codes themselves — "ref", "table", "active", "0")
+  // are free-form labels, not names that could be mistaken for the start of
+  // another statement the way a column name could — we're always already
+  // inside an open enum body here. So every keyword type is fair game as
+  // key text, not just the narrower set eatName() allows for names.
+  private static readonly KEYWORD_TYPES_AS_ENUM_KEY = [
+    "TABLE",
+    "REF",
+    "ENUM",
+    "AS",
+    "NOTE",
+    "PERIOD",
+    "FREQ",
+  ];
+
   private parseEnumKey(): string {
     if (this._lookahead?.type === "STRING") {
       const token = this._eat("STRING");
       return token ? token.value.slice(1, -1) : ""; // Remove quotes
     }
-    const token = this._eat("IDENTIFIER");
+    const type = this._lookahead?.type as string | undefined;
+    const eatType = (
+      type && Parser.KEYWORD_TYPES_AS_ENUM_KEY.includes(type)
+        ? type
+        : "IDENTIFIER"
+    ) as (typeof Spec)[0][1];
+    const token = this._eat(eatType);
     return token ? token.value : "";
   }
 
@@ -190,7 +246,7 @@ export class Parser {
       ) {
         break;
       }
-      this._lookahead = this._tokenizer.getNextToken();
+      this._lookahead = this._advance();
     }
   }
 
@@ -211,10 +267,9 @@ export class Parser {
 
     // Check for required LBRACE
     if (this._lookahead?.type !== "LBRACE") {
-      this.errors.push(
-        `Missing '{' after table declaration at line ${
-          this._lookahead?.line ?? "unknown"
-        }`
+      this.pushError(
+        "Missing '{' after table declaration",
+        this._lookahead?.line
       );
       // Recover by skipping to the next valid statement or closing brace
       this._recoverFromError();
@@ -232,12 +287,19 @@ export class Parser {
 
     const body = [];
     while (this._lookahead && (this._lookahead?.type as string) !== "RBRACE") {
-      if (
-        (this._lookahead.type as string) === "TABLE" ||
-        (this._lookahead.type as string) === "REF"
-      ) {
-        this.errors.push(
-          `Unexpected ${this._lookahead.type} inside table body at line ${this._lookahead.line}`
+      // A bare `table` keyword here is always a mistake (no nested tables
+      // in this grammar). `ref`, on the other hand, is also a very
+      // plausible column name (a reference id) — only treat it as a
+      // misplaced statement if it's actually followed by ':', the real
+      // `ref : a - b` shape. Otherwise let parseTableElement/
+      // parseVariableLine read it as a column named "ref".
+      const isMisplacedRef =
+        (this._lookahead.type as string) === "REF" &&
+        this._tokenizer.peekNextToken()?.type === "COLON";
+      if ((this._lookahead.type as string) === "TABLE" || isMisplacedRef) {
+        this.pushError(
+          `Unexpected ${this._lookahead.type} inside table body`,
+          this._lookahead.line
         );
         this._recoverFromError(); // Skip to next valid statement
         return {
@@ -263,13 +325,22 @@ export class Parser {
   }
 
   private parseTableElement() {
+    // NOTE/PERIOD/FREQ are also plausible column names (a free-text note
+    // field, a date-range or frequency column). The real table-level
+    // `note: '...'` / `period: '...'` / `freq: '...'` shape always has a
+    // ':' right after the keyword — only dispatch to the dedicated parser
+    // when that's actually the case, otherwise treat it as a column name.
+    const next = this._tokenizer.peekNextToken();
     switch (this._lookahead?.type) {
       case "NOTE":
-        return this.parseNote();
+        if (next?.type === "COLON") return this.parseNote();
+        return this.parseVariableLine();
       case "PERIOD":
-        return this.parsePeriod();
+        if (next?.type === "COLON") return this.parsePeriod();
+        return this.parseVariableLine();
       case "FREQ":
-        return this.parseFreq();
+        if (next?.type === "COLON") return this.parseFreq();
+        return this.parseVariableLine();
       case "DEFINITION":
         return this.parseDefinition();
       default:
@@ -317,34 +388,53 @@ export class Parser {
     return token?.value.slice(1, -1);
   }
 
+  // Tokens that are also acceptable as a user-chosen name (table/column/enum
+  // name) even though they're reserved keywords elsewhere in the grammar —
+  // disambiguated positionally by the callers (parseTableElement, the table
+  // body loop) via a 1-token lookahead for ':' before dispatching here.
+  private static readonly NAME_LIKE_KEYWORD_TYPES = [
+    "REF",
+    "NOTE",
+    "PERIOD",
+    "FREQ",
+  ];
+
+  private isNameLikeToken(type?: string | null): boolean {
+    return (
+      type === "IDENTIFIER" ||
+      type === "STRING" ||
+      (!!type && Parser.NAME_LIKE_KEYWORD_TYPES.includes(type))
+    );
+  }
+
+  private eatName() {
+    const type = this._lookahead?.type as string | undefined;
+    return this._eat(
+      (this.isNameLikeToken(type) ? type : "IDENTIFIER") as (typeof Spec)[0][1]
+    );
+  }
+
   private parseQualifiedName() {
-    let allNames = [];
-    let parts = [this._eat("IDENTIFIER")?.value];
+    // A name part is usually an IDENTIFIER, but a name containing spaces
+    // (e.g. 'test id') is written quoted (STRING), and some names collide
+    // with reserved keywords (e.g. a column called 'ref') — eatName()
+    // accepts all of these.
+    //
+    // This reads exactly ONE [table.]name — both call sites (a table's own
+    // declared name, and each side of a `ref` statement) only ever need
+    // one. An earlier version also opportunistically tried to read a
+    // SECOND qualified name here "just in case" — harmless while only
+    // plain identifiers could start one, but once reserved words like
+    // `ref` became valid names too, it would swallow the `ref` that starts
+    // the *next* top-level statement whenever two ref lines were adjacent
+    // (an extremely common, totally valid shape — see any of this
+    // project's example .rd files). Removed; nothing here ever needed it.
+    const parts = [this.eatName()?.value];
     while (this._lookahead?.type === "DOT") {
       this._eat("DOT");
-      parts.push(this._eat("IDENTIFIER")?.value || "");
+      parts.push(this.eatName()?.value || "");
     }
-    if (parts.length === 1) {
-      allNames.push([null, parts[0]]);
-    } else {
-      allNames.push([parts[0], parts[1]]);
-    }
-    if (this._lookahead?.type === "IDENTIFIER") {
-      let parts2 = [this._eat("IDENTIFIER")?.value];
-      if (
-        this._lookahead.type !== "IDENTIFIER" &&
-        this._lookahead.type === "DOT"
-      ) {
-        this._eat("DOT");
-        parts2.push(this._eat("IDENTIFIER")?.value || "");
-      }
-      if (parts2.length === 1) {
-        allNames.push([null, parts2[0]]);
-      } else {
-        allNames.push([parts2[0], parts2[1]]);
-      }
-    }
-    return allNames.length > 1 ? allNames[1] : allNames[0];
+    return parts.length === 1 ? [null, parts[0]] : [parts[0], parts[1]];
   }
 
   private parseMultiQualifiedNamef() {
@@ -381,17 +471,14 @@ export class Parser {
   private parseMultiQualifiedName() {
     const allNames: [string | null, string][] = [];
 
-    // Keep looping as long as next token is IDENTIFIER
-    while (this._lookahead?.type === "IDENTIFIER") {
-      const parts: (string | null)[] = [this._eat("IDENTIFIER")?.value || null];
+    // Keep looping as long as the next token could start a name.
+    while (this.isNameLikeToken(this._lookahead?.type)) {
+      const parts: (string | null)[] = [this.eatName()?.value || null];
 
-      // Handle optional `.IDENTIFIER`
-      if (
-        this._lookahead.type !== "IDENTIFIER" &&
-        this._lookahead?.type === "DOT"
-      ) {
+      // Handle optional `.name`
+      if ((this._lookahead?.type as string) === "DOT") {
         this._eat("DOT");
-        parts.push(this._eat("IDENTIFIER")?.value || "");
+        parts.push(this.eatName()?.value || "");
       }
 
       // Normalize into tuple [left, right]
@@ -408,16 +495,14 @@ export class Parser {
   private parseAlias() {
     if (this._lookahead?.type === "AS") {
       this._eat("AS");
-      return this._eat("IDENTIFIER")?.value;
+      return this.eatName()?.value;
     }
     return null;
   }
 
   private parseVariableLine() {
     const lineStart = this._lookahead!.line;
-    const name = this._eat(
-      this._lookahead?.type === "STRING" ? "STRING" : "IDENTIFIER"
-    )?.value;
+    const name = this.eatName()?.value;
     const typeVar = this._eat("IDENTIFIER")?.value;
     const settings = this.parseSettings();
 
@@ -429,7 +514,10 @@ export class Parser {
       this._lookahead.type !== "NEWLINE" &&
       this._lookahead.type !== "RBRACE"
     ) {
-      this.errors.push(this._lookahead.value);
+      this.pushError(
+        `Unexpected token '${this._lookahead.value}' after variable '${name}'`,
+        this._lookahead.line
+      );
       this._eat(this._lookahead.type);
     }
 
@@ -460,8 +548,9 @@ export class Parser {
         this._eat("COMMA");
       } else if ((this._lookahead?.type as string) !== "RBRACKET") {
         if (this._lookahead) {
-          this.errors.push(
-            `Expected ',' or ']' after setting value at line ${this._lookahead.line}`
+          this.pushError(
+            "Expected ',' or ']' after setting value",
+            this._lookahead.line
           );
           break;
         }
@@ -471,8 +560,9 @@ export class Parser {
     if ((this._lookahead?.type as string) === "RBRACKET") {
       this._eat("RBRACKET");
     } else {
-      this.errors.push(
-        `Missing closing ']' for settings starting at line ${lineNumber}`
+      this.pushError(
+        "Missing closing ']' for settings",
+        lineNumber
       );
     }
 
@@ -486,24 +576,21 @@ export class Parser {
       const expected = Array.isArray(tokenType)
         ? tokenType.join(" or ")
         : tokenType;
-      this.errors.push(
-        `Unexpected end of input, expected '${expected || "null"}'.`
-      );
+      this.pushError(`Unexpected end of input, expected '${expected || "null"}'.`);
       return null;
     }
     const expectedTypes = Array.isArray(tokenType) ? tokenType : [tokenType];
     if (!expectedTypes.includes(token.type)) {
       const expectedStr = expectedTypes.join(" or ");
-      this.errors.push(
-        `Expected ${expectedStr} at line ${token.line}, found '${
-          token.type || ""
-        }' ('${token.value}')`
+      this.pushError(
+        `Expected ${expectedStr}, found '${token.type || ""}' ('${token.value}')`,
+        token.line
       );
-      this._lookahead = this._tokenizer.getNextToken();
+      this._lookahead = this._advance();
       return token;
     }
 
-    this._lookahead = this._tokenizer.getNextToken();
+    this._lookahead = this._advance();
     return token;
   }
 }

@@ -14,7 +14,7 @@ table users as us {
 }
 
 table yves {
-	id integer tata test
+	id integer
 	titre varchar
 	date timestamp
 	list_users varchar
@@ -22,7 +22,7 @@ table yves {
 
 # Table des utilisateurs
 table test.ateliers as test {
-	id integer tata test
+	id integer
 	titre varchar
 	date timestamp
 	#test de mesure avec une mise à jour décallé de 3 mois.
@@ -44,7 +44,7 @@ enum ateliers.List_Users {
 
 enum yves.titre {
 	éton : status at the beginning of the process [note: 'Waiting to be processed']
-	toto : revu  [note: '']
+	toto : "revu"  [note: '']
 	2 : statut when activate [note: '']
 	test : status after completion [note: '']
 	'failure error' : status when error occurs [note: '']

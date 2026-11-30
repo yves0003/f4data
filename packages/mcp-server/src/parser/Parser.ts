@@ -39,7 +39,15 @@ export class Parser {
             this._lookahead?.type as string
           }' at line ${this._lookahead?.line as number}`
         );
-        this._recoverFromError();
+        if ((this._lookahead?.type as string) === "RBRACE") {
+          // A stray closing brace with no open table/enum at this level.
+          // _recoverFromError() stops right in front of RBRACE on purpose,
+          // for callers about to consume it themselves — but nothing does
+          // at the top level, so it would sit here forever otherwise.
+          this._eat("RBRACE");
+        } else {
+          this._recoverFromError();
+        }
         return null;
     }
   }
@@ -120,7 +128,20 @@ export class Parser {
       line === this._lookahead.line
     ) {
       const token = this._eat(this._lookahead.type);
-      if (token) tokens += token.value + " ";
+      if (token) {
+        // A description written as a single quoted string (e.g. "revu"
+        // instead of bare words) tokenizes as one STRING/TRIPLE_QUOTE_STRING
+        // token whose raw value still carries its own quote marks — strip
+        // them here, same as parseString() does, instead of leaking them
+        // into the description text.
+        const value =
+          token.type === "STRING"
+            ? token.value.slice(1, -1)
+            : token.type === "TRIPLE_QUOTE_STRING"
+              ? token.value.slice(3, -3)
+              : token.value;
+        tokens += value + " ";
+      }
     }
     return tokens.trim();
   }
@@ -134,12 +155,33 @@ export class Parser {
     return noteValue ? noteValue : "";
   }
 
+  // Enum member keys (the codes themselves — "ref", "table", "active", "0")
+  // are free-form labels, not names that could be mistaken for the start of
+  // another statement the way a column name could — we're always already
+  // inside an open enum body here. So every keyword type is fair game as
+  // key text, not just the narrower set eatName() allows for names.
+  private static readonly KEYWORD_TYPES_AS_ENUM_KEY = [
+    "TABLE",
+    "REF",
+    "ENUM",
+    "AS",
+    "NOTE",
+    "PERIOD",
+    "FREQ",
+  ];
+
   private parseEnumKey(): string {
     if (this._lookahead?.type === "STRING") {
       const token = this._eat("STRING");
       return token ? token.value.slice(1, -1) : "";
     }
-    const token = this._eat("IDENTIFIER");
+    const type = this._lookahead?.type as string | undefined;
+    const eatType = (
+      type && Parser.KEYWORD_TYPES_AS_ENUM_KEY.includes(type)
+        ? type
+        : "IDENTIFIER"
+    ) as (typeof Spec)[0][1];
+    const token = this._eat(eatType);
     return token ? token.value : "";
   }
 
@@ -193,10 +235,14 @@ export class Parser {
     this._eat("LBRACE");
     const body = [];
     while (this._lookahead && (this._lookahead?.type as string) !== "RBRACE") {
-      if (
-        (this._lookahead.type as string) === "TABLE" ||
-        (this._lookahead.type as string) === "REF"
-      ) {
+      // `table` here is always a mistake. `ref` is also a very plausible
+      // column name (a reference id) — only treat it as a misplaced
+      // statement if it's really followed by ':' (the real `ref : a - b`
+      // shape); otherwise let it be read as a column named "ref".
+      const isMisplacedRef =
+        (this._lookahead.type as string) === "REF" &&
+        this._tokenizer.peekNextToken()?.type === "COLON";
+      if ((this._lookahead.type as string) === "TABLE" || isMisplacedRef) {
         this.errors.push(
           `Unexpected ${this._lookahead.type} inside table body at line ${this._lookahead.line}`
         );
@@ -211,13 +257,22 @@ export class Parser {
   }
 
   private parseTableElement() {
+    // NOTE/PERIOD/FREQ are also plausible column names (a free-text note
+    // field, a date-range or frequency column). The real table-level
+    // `note: '...'` / `period: '...'` / `freq: '...'` shape always has a
+    // ':' right after the keyword — only dispatch to the dedicated parser
+    // when that's actually the case, otherwise treat it as a column name.
+    const next = this._tokenizer.peekNextToken();
     switch (this._lookahead?.type) {
       case "NOTE":
-        return this.parseNote();
+        if (next?.type === "COLON") return this.parseNote();
+        return this.parseVariableLine();
       case "PERIOD":
-        return this.parsePeriod();
+        if (next?.type === "COLON") return this.parsePeriod();
+        return this.parseVariableLine();
       case "FREQ":
-        return this.parseFreq();
+        if (next?.type === "COLON") return this.parseFreq();
+        return this.parseVariableLine();
       case "DEFINITION":
         return this.parseDefinition();
       default:
@@ -265,40 +320,62 @@ export class Parser {
     return token?.value.slice(1, -1);
   }
 
+  // Tokens that are also acceptable as a user-chosen name (table/column/enum
+  // name) even though they're reserved keywords elsewhere in the grammar —
+  // disambiguated positionally by the callers (parseTableElement, the table
+  // body loop) via a 1-token lookahead for ':' before dispatching here.
+  private static readonly NAME_LIKE_KEYWORD_TYPES = [
+    "REF",
+    "NOTE",
+    "PERIOD",
+    "FREQ",
+  ];
+
+  private isNameLikeToken(type?: string | null): boolean {
+    return (
+      type === "IDENTIFIER" ||
+      type === "STRING" ||
+      (!!type && Parser.NAME_LIKE_KEYWORD_TYPES.includes(type))
+    );
+  }
+
+  private eatName() {
+    const type = this._lookahead?.type as string | undefined;
+    return this._eat(
+      (this.isNameLikeToken(type) ? type : "IDENTIFIER") as (typeof Spec)[0][1]
+    );
+  }
+
   private parseQualifiedName() {
-    const allNames = [];
-    const parts = [this._eat("IDENTIFIER")?.value];
+    // A name part is usually an IDENTIFIER, but a name containing spaces
+    // (e.g. 'test id') is written quoted (STRING), and some names collide
+    // with reserved keywords (e.g. a column called 'ref') — eatName()
+    // accepts all of these.
+    //
+    // This reads exactly ONE [table.]name — both call sites (a table's own
+    // declared name, and each side of a `ref` statement) only ever need
+    // one. An earlier version also opportunistically tried to read a
+    // SECOND qualified name here "just in case" — harmless while only
+    // plain identifiers could start one, but once reserved words like
+    // `ref` became valid names too, it would swallow the `ref` that starts
+    // the *next* top-level statement whenever two ref lines were adjacent
+    // (an extremely common, totally valid shape). Removed; nothing here
+    // ever needed it.
+    const parts = [this.eatName()?.value];
     while (this._lookahead?.type === "DOT") {
       this._eat("DOT");
-      parts.push(this._eat("IDENTIFIER")?.value || "");
+      parts.push(this.eatName()?.value || "");
     }
-    if (parts.length === 1) {
-      allNames.push([null, parts[0]]);
-    } else {
-      allNames.push([parts[0], parts[1]]);
-    }
-    if (this._lookahead?.type === "IDENTIFIER") {
-      const parts2 = [this._eat("IDENTIFIER")?.value];
-      if (this._lookahead.type !== "IDENTIFIER" && this._lookahead.type === "DOT") {
-        this._eat("DOT");
-        parts2.push(this._eat("IDENTIFIER")?.value || "");
-      }
-      if (parts2.length === 1) {
-        allNames.push([null, parts2[0]]);
-      } else {
-        allNames.push([parts2[0], parts2[1]]);
-      }
-    }
-    return allNames.length > 1 ? allNames[1] : allNames[0];
+    return parts.length === 1 ? [null, parts[0]] : [parts[0], parts[1]];
   }
 
   private parseMultiQualifiedName() {
     const allNames: [string | null, string][] = [];
-    while (this._lookahead?.type === "IDENTIFIER") {
-      const parts: (string | null)[] = [this._eat("IDENTIFIER")?.value || null];
-      if (this._lookahead.type !== "IDENTIFIER" && this._lookahead?.type === "DOT") {
+    while (this.isNameLikeToken(this._lookahead?.type)) {
+      const parts: (string | null)[] = [this.eatName()?.value || null];
+      if ((this._lookahead?.type as string) === "DOT") {
         this._eat("DOT");
-        parts.push(this._eat("IDENTIFIER")?.value || "");
+        parts.push(this.eatName()?.value || "");
       }
       if (parts.length === 1) {
         allNames.push([null, parts[0] as string]);
@@ -312,16 +389,14 @@ export class Parser {
   private parseAlias() {
     if (this._lookahead?.type === "AS") {
       this._eat("AS");
-      return this._eat("IDENTIFIER")?.value;
+      return this.eatName()?.value;
     }
     return null;
   }
 
   private parseVariableLine() {
     const lineStart = this._lookahead!.line;
-    const name = this._eat(
-      this._lookahead?.type === "STRING" ? "STRING" : "IDENTIFIER"
-    )?.value;
+    const name = this.eatName()?.value;
     const typeVar = this._eat("IDENTIFIER")?.value;
     const settings = this.parseSettings();
 

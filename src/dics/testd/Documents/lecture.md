@@ -15,3 +15,7 @@ Bonjour from lecture.md
 test
 
 ## Bug Fixes
+
+|test|testons|
+|-------|--------|
+|yves|ZENDJA|

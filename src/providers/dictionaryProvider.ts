@@ -16,6 +16,10 @@ import {
   updateGlobalState,
 } from "../helpers/getAllGlobalKeys";
 import { syncSharedFile } from "../helpers/mcpSync";
+import { getDictionaryDesc } from "../helpers/getDictionaryDesc";
+import { stat } from "fs/promises";
+
+const DESC_DISPLAY_MAX_LENGTH = 60;
 
 export class Dictionary extends TreeItem {
   constructor(
@@ -23,18 +27,30 @@ export class Dictionary extends TreeItem {
     public readonly disable?: boolean,
     public readonly workDir?: string,
     public readonly parent?: Dictionary,
+    public readonly isLoading?: boolean,
+    public readonly desc?: string,
   ) {
     super(label);
     this.resourceUri = Uri.parse(
       `f4data-dictionary:/${encodeURIComponent(label)}`,
     );
-    this.tooltip = label;
-    this.iconPath = disable
-      ? new ThemeIcon(
-          "database",
-          new vscode.ThemeColor("activityBar.inactiveForeground"),
-        )
-      : new ThemeIcon("database");
+    this.description =
+      desc && desc.length > DESC_DISPLAY_MAX_LENGTH
+        ? `${desc.slice(0, DESC_DISPLAY_MAX_LENGTH)}…`
+        : desc;
+    this.tooltip = isLoading
+      ? `${label} (loading…)`
+      : desc
+        ? `${label}\n${desc}`
+        : label;
+    this.iconPath = isLoading
+      ? new ThemeIcon("loading~spin")
+      : disable
+        ? new ThemeIcon(
+            "database",
+            new vscode.ThemeColor("activityBar.inactiveForeground"),
+          )
+        : new ThemeIcon("database");
     this.contextValue = [
       "dictionary",
       disable ? "inactive" : "active",
@@ -52,6 +68,8 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
   private view?: TreeView<Dictionary>;
   data: Dictionary[];
   private context: vscode.ExtensionContext;
+  private loadingLabels = new Set<string>();
+  private descCache = new Map<string, { mtimeMs: number; desc: string }>();
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
@@ -78,6 +96,33 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
     ] as listDico;
     return dictionaries;
   }
+  // Toggles the spinning loader icon on a dictionary while it's parsing a
+  // (potentially large) .rd file in the background worker.
+  setLoading(label: string, isLoading: boolean): void {
+    if (isLoading) {
+      this.loadingLabels.add(label);
+    } else {
+      this.loadingLabels.delete(label);
+    }
+    this._onDidChangeTreeData.fire();
+  }
+  // Reads the @desc of a dictionary's .rd file, cached by mtime so an
+  // unchanged file is never re-read/re-tokenized on every tree refresh.
+  private async getDescFor(dico: { link?: string }): Promise<string> {
+    if (!dico.link) return "";
+    try {
+      const info = await stat(dico.link);
+      const cached = this.descCache.get(dico.link);
+      if (cached && cached.mtimeMs === info.mtimeMs) {
+        return cached.desc;
+      }
+      const desc = await getDictionaryDesc(dico.link);
+      this.descCache.set(dico.link, { mtimeMs: info.mtimeMs, desc });
+      return desc;
+    } catch {
+      return "";
+    }
+  }
   getTreeItem(element: Dictionary): Dictionary {
     return element;
   }
@@ -87,13 +132,21 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
     } else {
       const dictionaries = this.getDictionaryInfos();
       if (dictionaries && dictionaries.length > 0) {
-        const dictionariesName = dictionaries.map(
-          (dico) =>
-            new Dictionary(dico.name || "", dico.disable, dico.work_dir),
+        return Promise.all(
+          dictionaries.map(async (dico) => {
+            const desc = await this.getDescFor(dico);
+            return new Dictionary(
+              dico.name || "",
+              dico.disable,
+              dico.work_dir,
+              undefined,
+              this.loadingLabels.has(dico.name || ""),
+              desc,
+            );
+          }),
         );
-        return Promise.resolve(dictionariesName);
       } else {
-        window.showInformationMessage("Workspace has no dictionary");
+        window.showInformationMessage(vscode.l10n.t("Workspace has no dictionary"));
         return Promise.resolve([]);
       }
     }
@@ -158,12 +211,13 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
     //   modal: true,
     // };
     //.showInformationMessage(header, options, ...["Ok"])
+    const yesLabel = vscode.l10n.t("Yes");
     const confirm = await window.showErrorMessage(
-      `Are you sure you want to hide ${item.label}?`,
-      "Yes",
-      "No",
+      vscode.l10n.t("Are you sure you want to hide {0}?", String(item.label)),
+      yesLabel,
+      vscode.l10n.t("No"),
     );
-    if (confirm === "Yes") {
+    if (confirm === yesLabel) {
       const dictionaries = getAllGlobalState(this.context)[
         "f4data.list"
       ] as listDico;
@@ -188,8 +242,8 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
       return;
     }
     const input = window.createInputBox();
-    input.placeholder = `Modify the name`;
-    input.prompt = `Modify the name`;
+    input.placeholder = vscode.l10n.t("Modify the name");
+    input.prompt = vscode.l10n.t("Modify the name");
     input.value = item.label as string;
 
     input.show();
@@ -248,7 +302,7 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
   }
   async on_open_work_dir(item: Dictionary) {
     if (item.label === undefined || "") {
-      window.showErrorMessage(`Error: Open Work Directory not defined`);
+      window.showErrorMessage(vscode.l10n.t("Error: open work directory not defined"));
     }
     const dictionaries = getAllGlobalState(this.context)[
       "f4data.list"
@@ -263,7 +317,7 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
       await env.openExternal(uri);
     } else {
       await window.showErrorMessage(
-        `Please add a working directory to open it.`,
+        vscode.l10n.t("Please add a working directory to open it."),
       );
     }
   }
@@ -281,8 +335,8 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
     );
     if (selected_config) {
       const input = window.createInputBox();
-      input.placeholder = `Put/your/directory`;
-      input.prompt = `Update your working directory`;
+      input.placeholder = vscode.l10n.t("Put/your/directory");
+      input.prompt = vscode.l10n.t("Update your working directory");
       input.value = selected_config.work_dir || "";
 
       input.show();
@@ -292,7 +346,7 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
           input.onDidChangeValue(async (text) => {
             const dirExist = await directoryExists(text);
             if (!dirExist) {
-              input.validationMessage = `The directory does not exist`;
+              input.validationMessage = vscode.l10n.t("The directory does not exist");
             } else {
               input.validationMessage = "";
             }
@@ -304,7 +358,7 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
             const dirExist = await directoryExists(value);
             if (!dirExist) {
               resolve(undefined);
-              input.validationMessage = `The directory does not exist`;
+              input.validationMessage = vscode.l10n.t("The directory does not exist");
               await new Promise((resolve) => setTimeout(resolve, 1000));
               //input.hide();
             } else {
@@ -331,7 +385,7 @@ export class DictionaryProvider implements TreeDataProvider<Dictionary> {
           });
         });
       } catch (error) {
-        window.showErrorMessage(`Error: Update Work Directory`);
+        window.showErrorMessage(vscode.l10n.t("Error: update work directory"));
       }
     }
   }

@@ -105,7 +105,16 @@ export const ast_to_data = (input: AST["body"], name = ""): DictionaryData => {
   input.forEach((item) => {
     if (item && isEnumNode(item)) {
       for (const elt of item.allEnum) {
-        addUniqueToArr(allMapping, elt, ["name", "table"]);
+        // A trailing "_" on a table name means "hide from the map" but is
+        // stripped from the display name below (rawName.endsWith("_") ? ...).
+        // Strip it here too, otherwise this enum's `table` ("foo_") never
+        // matches the table's stored name ("foo") and its values silently
+        // never render.
+        const table =
+          elt.table && elt.table.endsWith("_")
+            ? elt.table.slice(0, -1)
+            : elt.table;
+        addUniqueToArr(allMapping, { ...elt, table }, ["name", "table"]);
       }
     }
   });
@@ -121,6 +130,14 @@ export const ast_to_data = (input: AST["body"], name = ""): DictionaryData => {
     if (isDefinitionNode(item)) {
       lastDefinition = item.value;
     } else if (isTableNode(item)) {
+      const rawName = String(item.name ?? "");
+      // A trailing "_" is a "hide from map" marker, not part of the real
+      // table name — strip it consistently here and in allMapping's `table`
+      // above, otherwise hasMapping silently goes false/true depending on
+      // which raw/stripped form happens to be compared.
+      const normalizedTableName = rawName.endsWith("_")
+        ? rawName.slice(0, -1)
+        : rawName;
       const variables = item.body
         .filter(isVariableNode)
         .map((variable, varIndex) => {
@@ -132,7 +149,7 @@ export const ast_to_data = (input: AST["body"], name = ""): DictionaryData => {
           const hasMapping = !!allMapping.find((e) =>
             e.table
               ? e.name.toLowerCase() === variable.name.toLowerCase() &&
-                e.table.toLowerCase() === item.name.toLowerCase()
+                e.table.toLowerCase() === normalizedTableName.toLowerCase()
               : e.name.toLowerCase() === variable.name.toLowerCase()
           );
           return {
@@ -147,14 +164,13 @@ export const ast_to_data = (input: AST["body"], name = ""): DictionaryData => {
           };
         });
 
-      const rawName = String(item.name ?? "");
       const tableNote = (item.body as { type: string; value?: string }[])
         .find((e) => e.type === "Note")?.value ?? "";
       const tablePeriod = (item.body as { type: string; value?: string }[])
         .find((e) => e.type === "Period")?.value ?? "";
       result.push({
         _id: String(tableCount),
-        name: rawName.endsWith("_") ? rawName.slice(0, -1) : rawName,
+        name: normalizedTableName,
         library: String(item.library ?? "public"),
         description: lastDefinition,
         note: tableNote,
@@ -168,10 +184,14 @@ export const ast_to_data = (input: AST["body"], name = ""): DictionaryData => {
     }
   });
 
+  // "desc" then an optional space then ':' then the rest — so "desc: x",
+  // "desc : x" and "desc:x" all extract just "x". A fixed slice(5) (assuming
+  // "desc:" glued with no space) would leave the ':' whenever the author
+  // put a space before it.
   const descFile =
     allProps
       .find((p) => p.value.startsWith("desc"))
-      ?.value.slice(5)
+      ?.value.match(/^desc\s*:\s*(.*)$/)?.[1]
       .trim() || "";
 
   return { name, desc: descFile, tables: result, mappings: allMapping, links: allRef, props: allProps };

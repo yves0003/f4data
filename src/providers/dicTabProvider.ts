@@ -5,6 +5,7 @@ import {
   TreeDataProvider,
   TreeItem,
   TreeItemCollapsibleState,
+  TreeView,
 } from "vscode";
 import { checkFileExistsSync } from "../helpers/helpers";
 import path from "path";
@@ -51,11 +52,15 @@ class Table extends TreeItem {
 export class DicTabProvider implements TreeDataProvider<Table> {
   private data: list_tabs[] = [];
   private linkDir: string = "";
+  private view?: TreeView<Table>;
   private _onDidChangeTreeData: EventEmitter<Table | undefined | null | void> =
     new EventEmitter<Table | undefined | null | void>();
   readonly onDidChangeTreeData: Event<Table | undefined | null | void> =
     this._onDidChangeTreeData.event;
   constructor() {}
+  setView(view: TreeView<Table>) {
+    this.view = view;
+  }
   setLink(link: string) {
     this.linkDir = link;
   }
@@ -94,5 +99,20 @@ export class DicTabProvider implements TreeDataProvider<Table> {
   }
   refresh(): void {
     this._onDidChangeTreeData.fire();
+  }
+  revealItem(name: string): boolean {
+    const item = this.data.find((t) => t.name === name);
+    if (!item || !this.view) {
+      return false;
+    }
+    const table = new Table(
+      this.linkDir,
+      item.name,
+      TreeItemCollapsibleState.None,
+      false,
+      item.description,
+    );
+    this.view.reveal(table, { select: true, focus: true });
+    return true;
   }
 }

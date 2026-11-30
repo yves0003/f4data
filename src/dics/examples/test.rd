@@ -20,7 +20,7 @@ table yves_gaetabt_ {
 	identifiant num
 }
 table user_admin {
-	id integer tata test
+	id integer
 	titre varchar
 	date timestamp
 	list_users varchar
@@ -51,6 +51,8 @@ created : status at the beginning of the process [note: "Waiting to be processed
 running : statut when activate
 done : status after completion
 'failure error' : status when error occurs
+ref: test
+table: test
 }
 
 enum atelierds.titre {

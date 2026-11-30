@@ -1,5 +1,5 @@
 import path from "path";
-import { window } from "vscode";
+import { window, l10n } from "vscode";
 import { Worker } from "worker_threads";
 import { ast_to_data } from "../helpers/ast_to_data";
 
@@ -9,7 +9,7 @@ export function parseFileInWorker(
 ): Promise<ReturnType<typeof ast_to_data>> {
   return new Promise((resolve, reject) => {
     if (!filePath) {
-      window.showErrorMessage(`Path is undefined`);
+      window.showErrorMessage(l10n.t("Path is undefined"));
     }
 
     const worker = new Worker(path.join(__dirname, "parserWorker.js"), {
@@ -21,7 +21,7 @@ export function parseFileInWorker(
     });
 
     worker.on("error", (err) => {
-      window.showErrorMessage(`Parsing failed: ${err.message}`);
+      window.showErrorMessage(l10n.t("Parsing failed: {0}", err.message));
       reject(err);
     });
 

@@ -105,6 +105,12 @@ export class SearchPanelDiag {
           ],
         }
       );
+      panel.iconPath = Uri.joinPath(
+        extensionUri,
+        "resources",
+        "icon",
+        "logo_128x128.png",
+      );
       SearchPanelDiag.currentPanel = new SearchPanelDiag(panel, extensionUri);
     }
   }

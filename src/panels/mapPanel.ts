@@ -6,6 +6,7 @@ import {
   Uri,
   ViewColumn,
   workspace,
+  l10n,
 } from "vscode";
 import { getUri, getUriWithHash } from "../utilities/getUri";
 import { getNonce } from "../utilities/getNonce";
@@ -104,6 +105,12 @@ export class MapPanelDiag {
           ],
         }
       );
+      panel.iconPath = Uri.joinPath(
+        extensionUri,
+        "resources",
+        "icon",
+        "logo_128x128.png",
+      );
       MapPanelDiag.currentPanel = new MapPanelDiag(panel, extensionUri);
     }
   }
@@ -193,7 +200,7 @@ export class MapPanelDiag {
           case "exportPng": {
             const uri = await window.showSaveDialog({
               filters: { Images: ["png"] },
-              saveLabel: "Export PNG",
+              saveLabel: l10n.t("Export PNG"),
               defaultUri: Uri.file("diagram.png"),
             });
             if (!uri) return;
@@ -202,7 +209,9 @@ export class MapPanelDiag {
               ""
             );
             await workspace.fs.writeFile(uri, Buffer.from(base64, "base64"));
-            window.showInformationMessage(`PNG exported: ${uri.fsPath}`);
+            window.showInformationMessage(
+              l10n.t("PNG exported: {0}", uri.fsPath),
+            );
             return;
           }
         }

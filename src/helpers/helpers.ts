@@ -133,14 +133,16 @@ export const slugify = (str: string) => {
 export function validateNameIsUnique(context: vscode.ExtensionContext) {
   return async function (name: string) {
     if (name === "") {
-      return "Empty value";
+      return vscode.l10n.t("Empty value");
     }
     const dictionaries = getAllGlobalState(context)["f4data.list"] as listDico;
     //const config = workspace.getConfiguration("f4data");
     //const dictionaries = config.get("list") as listDico;
     const findDic = dictionaries.find((dict) => dict.name === name);
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    return findDic !== undefined ? "Name is already used" : undefined;
+    return findDic !== undefined
+      ? vscode.l10n.t("Name is already used")
+      : undefined;
   };
 }
 
@@ -159,13 +161,13 @@ export function validateLinkExistOrIsUnique(context: vscode.ExtensionContext) {
         const findDic = dictionaries.find((dict) => dict.link === link);
         await new Promise((resolve) => setTimeout(resolve, 1000));
         return findDic !== undefined
-          ? `Link is already assign to ${findDic.name}`
+          ? vscode.l10n.t("Link is already assigned to {0}", findDic.name || "")
           : undefined;
       } else {
-        return "The directory not exists toto";
+        return vscode.l10n.t("The directory does not exist");
       }
     } else {
-      return "You entered an URL!!!";
+      return vscode.l10n.t("You entered a URL");
     }
   };
 }
@@ -251,7 +253,7 @@ export async function findAllLastUpdateFiles(
       }
     }
   } catch (err) {
-    window.showWarningMessage(`Error reading all directory : ${err}`);
+    window.showWarningMessage(vscode.l10n.t("Error reading directory: {0}", String(err)));
   }
   return results;
 }
@@ -302,7 +304,7 @@ export function getHtmlForWeb(
   title?: string
 ): string {
   if (csvData.length === 0) {
-    return `<p>No data to display. click on a variable with a map</p>`;
+    return `<p>${vscode.l10n.t("No data to display. Click on a variable with a map.")}</p>`;
   }
   let tableRows = csvData
     .map((row) => {

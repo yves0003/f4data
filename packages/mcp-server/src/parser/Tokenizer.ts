@@ -54,6 +54,10 @@ export const Spec: [
   [/^\./, "DOT"],
   [/^,/, "COMMA"],
   [/^<>/, "RELATIONAL_OPERATOR"],
+  // Negative numbers (e.g. enum member key "-1") must be matched before the
+  // single "-" relationship operator below, otherwise "-1" splits into a
+  // stray "-" token followed by a separate "1" token.
+  [/^-\d+/, "IDENTIFIER"],
   [/^[><-]/, "RELATIONAL_OPERATOR"],
   [/^[\wáéíóúÁÉÍÓÚàèìòùÀÈÌÒÙâêîôûÂÊÎÔÛäëïöüÄËÏÖÜ'-]+/, "IDENTIFIER"],
   [/\n/, "NEWLINE"],
@@ -109,6 +113,17 @@ export class Tokenizer {
         line: this.getLineNumber(),
       };
     }
+  }
+
+  // Looks at the token after the current cursor without consuming it —
+  // used by the Parser to disambiguate a reserved word used as a statement
+  // keyword (e.g. `ref :`) from the same word used as a plain identifier
+  // (e.g. a column literally named `ref`).
+  peekNextToken() {
+    const savedCursor = this._cursor;
+    const next = this.getNextToken();
+    this._cursor = savedCursor;
+    return next;
   }
 
   _match(regexp: RegExp, string: string) {

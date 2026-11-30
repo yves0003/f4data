@@ -62,6 +62,10 @@ export const Spec: [
   [/^,/, "COMMA"],
   //Relationships
   [/^<>/, "RELATIONAL_OPERATOR"],
+  // Negative numbers (e.g. enum member key "-1") must be matched before the
+  // single "-" relationship operator below, otherwise "-1" splits into a
+  // stray "-" token followed by a separate "1" token.
+  [/^-\d+/, "IDENTIFIER"],
   [/^[><-]/, "RELATIONAL_OPERATOR"],
   // the rest
   //[/^\w+/, "IDENTIFIER"],

@@ -135,7 +135,16 @@ export const ast_to_data = (
     if (item && isEnumNode(item)) {
       for (let i = 0; i < item.allEnum.length; i++) {
         const elt = item.allEnum[i];
-        addUniqueToArr(allMapping, elt, ["name", "table"]);
+        // A trailing "_" on a table name means "hide from the map" but is
+        // stripped from the display name below (rawName.endsWith("_") ? ...).
+        // Strip it here too, otherwise this enum's `table` ("foo_") never
+        // matches the table's stored name ("foo") and its values silently
+        // never render.
+        const table =
+          elt.table && elt.table.endsWith("_")
+            ? elt.table.slice(0, -1)
+            : elt.table;
+        addUniqueToArr(allMapping, { ...elt, table }, ["name", "table"]);
       }
     }
   });
@@ -158,6 +167,14 @@ export const ast_to_data = (
     if (isDefinitionNode(item)) {
       lastDefinition = item.value;
     } else if (isTableNode(item)) {
+      // Same normalization as allMapping's `table` above and as `name`
+      // below — a trailing "_" is a "hide from map" marker, not part of
+      // the table's real name, and must be stripped consistently on every
+      // side of this comparison or hasMapping silently goes false/true
+      // depending on which raw/stripped form happens to be compared.
+      const normalizedTableName = (
+        item.name.endsWith("_") ? item.name.slice(0, -1) : item.name
+      ) as string;
       const variables = item.body
         .filter(isVariableNode)
         .map((variable, varIndex) => {
@@ -169,7 +186,7 @@ export const ast_to_data = (
           let hasMapping = allMapping.find((e) =>
             e.table
               ? e.name.toLowerCase() === variable.name.toLowerCase() &&
-                e.table.toLowerCase() === item.name.toLowerCase()
+                e.table.toLowerCase() === normalizedTableName.toLowerCase()
               : e.name.toLowerCase() === variable.name.toLowerCase()
           )
             ? true
@@ -197,9 +214,7 @@ export const ast_to_data = (
         cursorIsIn: false,
         position: { pos_x: 0, pos_y: 0 },
         _id: String(tableCount),
-        name: item.name.endsWith("_")
-          ? (item.name.slice(0, -1) as string)
-          : (item.name as string),
+        name: normalizedTableName as string,
         description: lastDefinition,
         variables,
         date: new Date().toISOString().split("T")[0],
@@ -215,10 +230,14 @@ export const ast_to_data = (
       tableCount++;
     }
   });
+  // "desc" then an optional space then ':' then the rest — so "desc: x",
+  // "desc : x" and "desc:x" all extract just "x". A fixed slice(5) (assuming
+  // "desc:" glued with no space) would leave the ':' whenever the author
+  // put a space before it.
   const descFile =
     allProps
       .find((props) => props.value.startsWith("desc"))
-      ?.value.slice(5)
+      ?.value.match(/^desc\s*:\s*(.*)$/)?.[1]
       .trim() || "";
 
   return {

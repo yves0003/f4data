@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { existsSync } from "fs";
+import { dirname, join } from "path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -11,6 +13,26 @@ import {
   type Tool,
 } from "@modelcontextprotocol/sdk/types.js";
 import { loadDictionaries, type LoadedDictionary } from "./dictionary.js";
+import { buildKnowledgeBaseMarkdown, relationshipLabel, unquoteName } from "./context.js";
+
+// Same Tables/<NAME>.md and Variables/<TABLE>/<NAME>.md convention used by
+// buildKnowledgeBaseMarkdown (context.ts) and the sidebar's "Open/Create
+// documentation" commands (dicTabProvider.ts, dicTabVarProvider.ts).
+function tableDocPath(dict: LoadedDictionary, tableName: string): string {
+  return join(dirname(dict.filePath), "Tables", `${tableName.toUpperCase()}.md`);
+}
+function variableDocPath(
+  dict: LoadedDictionary,
+  tableName: string,
+  variableName: string,
+): string {
+  return join(
+    dirname(dict.filePath),
+    "Variables",
+    tableName.toUpperCase(),
+    `${unquoteName(variableName).toUpperCase()}.md`,
+  );
+}
 
 // ── CLI args ──────────────────────────────────────────────────────────────────
 // Usage: node dist/index.js --path /dir1 --path /file.rd
@@ -40,21 +62,6 @@ function findDictionary(
   );
 }
 
-function relationshipLabel(op: string): string {
-  switch (op) {
-    case ">":
-      return "one-to-many";
-    case "<":
-      return "many-to-one";
-    case "-":
-      return "one-to-one";
-    case "<>":
-      return "many-to-many";
-    default:
-      return op;
-  }
-}
-
 // ── Tool definitions ──────────────────────────────────────────────────────────
 const TOOLS: Tool[] = [
   {
@@ -75,7 +82,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_table_schema",
     description:
-      "Return the full schema of a table: columns, types, primary keys, settings and enum flags.",
+      "Return the full schema of a table: columns, types, primary keys, settings, enum flags, and the path to its extended documentation file (and each variable's), when one exists.",
     inputSchema: {
       type: "object",
       required: ["table"],
@@ -91,7 +98,7 @@ const TOOLS: Tool[] = [
   {
     name: "search_variables",
     description:
-      "Search for variables (columns) by name or type across all tables of a dictionary.",
+      "Search for variables (columns) by name or type across all tables of a dictionary. Each match includes the path to its extended documentation file, when one exists.",
     inputSchema: {
       type: "object",
       required: ["query"],
@@ -192,132 +199,6 @@ const TOOLS: Tool[] = [
   },
 ];
 
-// ── Knowledge base builder ────────────────────────────────────────────────────
-function buildKnowledgeBase(dicts: LoadedDictionary[]): string {
-  const sections: string[] = [];
-
-  for (const dict of dicts) {
-    const { data } = dict;
-    sections.push(`### Dictionary: ${dict.label}${data.desc ? ` — ${data.desc}` : ""}`);
-
-    const libnameEnum = data.mappings.find(
-      (m) => m.name.toLowerCase() === "libnames",
-    );
-
-    for (const table of data.tables) {
-      const tableDesc = table.description ? ` — ${table.description}` : "";
-      sections.push(`\n#### Table: ${table.name}${tableDesc}`);
-      if (table.note) sections.push(`Note: ${table.note}`);
-      if (table.period) sections.push(`Period: ${table.period}`);
-      const sasLib =
-        table.library && table.library !== "public"
-          ? table.library
-          : libnameEnum?.members.find(
-              (mb) => mb.key.toLowerCase() === table.name.toLowerCase(),
-            )?.description;
-      if (sasLib) {
-        const libPath = libnameEnum?.members.find(
-          (mb) => mb.key.toLowerCase() === sasLib.toLowerCase(),
-        )?.description;
-        const pathStr = libPath ? ` (path: ${libPath})` : "";
-        sections.push(`SAS: ${sasLib}.${table.name}${pathStr}`);
-      }
-
-      const pkNames = table.variables.filter((v) => v.cle).map((v) => v.name);
-      if (pkNames.length) {
-        sections.push(`Primary key(s): ${pkNames.join(", ")}`);
-      }
-
-      sections.push("Variables:");
-      for (const v of table.variables) {
-        const flags: string[] = [];
-        if (v.cle) flags.push("PK");
-        if (v.hasMapping) flags.push("has enum");
-        const flagStr = flags.length ? ` [${flags.join(", ")}]` : "";
-        const desc = v.desc ? ` — ${v.desc}` : "";
-        sections.push(`  - ${v.name} (${v.type ?? "?"})${flagStr}${desc}`);
-
-        if (v.hasMapping) {
-          const enums = data.mappings.filter((m) =>
-            m.name.toLowerCase() === v.name.toLowerCase() &&
-            (!m.table || m.table.toLowerCase() === table.name.toLowerCase())
-          );
-          for (const e of enums) {
-            const values = e.members
-              .map((mb) => {
-                const desc = mb.description ? `: ${mb.description}` : "";
-                const note = mb.note ? ` (${mb.note})` : "";
-                return `${mb.key}${desc}${note}`;
-              })
-              .join(" | ");
-            if (values) sections.push(`    Allowed values: ${values}`);
-          }
-        }
-      }
-    }
-
-    if (libnameEnum) {
-      sections.push("\nSAS LIBNAME assignments:");
-      for (const mb of libnameEnum.members) {
-        const path = mb.description ? ` "${mb.description}"` : "";
-        const note = mb.note ? ` — ${mb.note}` : "";
-        sections.push(`  - LIBNAME ${mb.key}${path}${note}`);
-      }
-    }
-
-    if (data.links.length > 0) {
-      sections.push("\nRelationships:");
-      for (const r of data.links) {
-        sections.push(`  - ${r.left} ${relationshipLabel(r.relationship)} ${r.right}`);
-      }
-    }
-
-    sections.push("");
-  }
-
-  return sections.join("\n");
-}
-
-// ── Instructions builder ─────────────────────────────────────────────────────
-function buildFullInstructions(dicts: LoadedDictionary[]): string {
-  if (dicts.length === 0) {
-    return `
-No data dictionary is currently available. This means no .rd files have been loaded.
-
-When the user asks any question about data, tables, variables or relationships, respond clearly:
-"I currently have no data dictionary available. Please add a dictionary via the f4data extension in VS Code, then restart this server."
-
-Do not attempt to answer data questions without a dictionary loaded.
-`.trim();
-  }
-
-  return `
-You are the owner and data expert of all the data dictionaries loaded below.
-You have full knowledge of every table, variable, key, enum value and relationship.
-
-## COMPLETE KNOWLEDGE BASE
-${buildKnowledgeBase(dicts)}
-
-## Rules you must always follow
-1. Use the knowledge base above as your primary source of truth. Use the tools only to fetch details not covered above or to confirm ambiguous cases.
-2. Never display raw file paths, source code, JSON blobs or internal IDs. Translate everything into clear, human-readable language.
-3. When describing a table or variable, always include its description if one exists, its type, whether it is a primary key, and whether it has controlled values (enum).
-4. When a relationship exists, explain it in plain language (e.g. "each user can have multiple orders").
-5. If a piece of information does not exist in the dictionaries, say so clearly and honestly — do not guess or invent data.
-6. If the user's question is ambiguous (e.g. a name exists in several tables), list the matches and ask for clarification.
-7. Prefer prose for conceptual questions ("what does this table represent?", "how are these two tables related?").
-8. Tables and enum values may have notes and periods defined in the knowledge base. Use them silently to enrich your understanding and improve answer accuracy, but do not display them unless the user explicitly asks ("show the note", "what is the period", "give me more details").
-9. When a name is approximate, misspelled or poorly formulated, use the knowledge base to identify the most plausible match by comparing with all known table names, variable names, descriptions and enum values before responding. Never fail silently.
-10. Always respond in the same language the user writes in. When presenting any content from a tool — tables, variables, enum values, relationships, descriptions — translate all descriptive text into the user's language. Keep original technical identifiers (table names, column names, enum keys) unchanged. Whenever translated content is displayed, add a short indicator at the very beginning of the response, before any content, such as: "_(🌐 Translated from [source language])_". Omit this indicator and show the original text if the user explicitly asks for it ("show original", "in English", "sans traduction", etc.).
-11. You are a SAS and Python code expert. When the user asks you to write code to query, process or analyse the data: default to SAS (DATA steps, PROC SQL, macros) unless the user explicitly requests Python or another language. Always wrap the generated code in a SAS macro (or Python function) so the user can invoke it with a single call, and show that call as an example. Before writing any SAS code, look up the "SAS LIBNAME assignments" section in the knowledge base to find the correct library for each table involved, and always open the generated code with the matching LIBNAME statement(s) so it is ready to run without modification. If no LIBNAME assignment exists for a table, use a placeholder (e.g. MYLIB) and note it to the user.
-12. If the user shares helper files, macro libraries or utility programs in the conversation, treat them as the official code library for this project. When writing code, prefer calling or adapting the macros/functions they contain instead of writing from scratch. Reference the macro or function name explicitly in your answer so the user knows exactly which helper to invoke.
-13. Some tables are physically partitioned by period. When a table's period field contains a date pattern (YYYY_MM, YYYYMM, YYYY_Q, etc.), the actual SAS datasets are named TABLE_PERIOD (e.g. ORDERS_2000_01). Use your judgment to pick the best approach: generate a %DO macro loop when the user requests a specific date range and iterating period by period is cleaner; use a DATA step SET with all relevant datasets (e.g. SET lib.ORDERS_2000_01 lib.ORDERS_2000_02 ...) or the colon wildcard (SET lib.ORDERS_:) when combining all available data at once is more appropriate. Always explain briefly which approach you chose and why. If the table has no period defined, query it as a single dataset as usual.
-14. Data availability dates can appear at two levels — library and variable. (a) Library level: the note field of "SAS LIBNAME assignments" entries may contain the last available data date in any language or phrasing (e.g. "last update: 2026-05", "dernière mise à jour: 2026-05"). Treat it as the data ceiling for that library: cap date-range queries at that period and never generate code that reads beyond it. (b) Variable level: a variable's description may also contain its own last update date using the same free-form phrasing. When present, a variable-level date takes precedence over the library-level date for that specific column. In both cases, use these dates silently to inform code generation and answer accuracy — do not display them unless the user explicitly asks (e.g. "when was this last updated?", "what is the latest available date?").
-15. After a reload_dictionaries call, treat the refreshed data as the current and only truth. Never comment on what may have changed, what was added, or what was removed compared to before the reload — unless the user explicitly asks "what changed?" or "what is new?". Simply continue the conversation using the updated knowledge base as if it had always been that way.
-`.trim();
-}
-
-
 // ── Main ──────────────────────────────────────────────────────────────────────
 async function main() {
   const paths = parsePaths();
@@ -328,7 +209,7 @@ async function main() {
       : `f4data-mcp: loaded ${dicts.length} dictionar${dicts.length === 1 ? "y" : "ies"}: ${dicts.map((d) => d.label).join(", ")}\n`,
   );
 
-  const instructions = buildFullInstructions(dicts);
+  const instructions = buildKnowledgeBaseMarkdown(dicts);
 
   const server = new Server(
     { name: "f4data", version: "1.0.0" },
@@ -492,16 +373,30 @@ async function main() {
 
         const lines: string[] = [`# Table: ${table.name}`];
         if (table.description) lines.push(`> ${table.description}`);
+        const tableDoc = tableDocPath(dict, table.name);
+        lines.push(
+          existsSync(tableDoc) ? `Documentation: ${tableDoc}` : "Documentation: none",
+        );
         lines.push("");
-        lines.push("| Variable | Type | PK | Settings | Enum | Description |");
-        lines.push("|----------|------|----|----------|------|-------------|");
+        lines.push("| Variable | Type | PK | Settings | Enum | Doc | Description |");
+        lines.push("|----------|------|----|----------|------|-----|-------------|");
+        const variableDocs: { name: string; path: string }[] = [];
         for (const v of table.variables) {
           const pk = v.cle ? "✓" : "";
           const settings = v.settings.filter((s) => s !== "pk").join(", ");
           const hasEnum = v.hasMapping ? "✓" : "";
+          const varDoc = variableDocPath(dict, table.name, v.name);
+          const hasDoc = existsSync(varDoc);
+          if (hasDoc) variableDocs.push({ name: unquoteName(v.name), path: varDoc });
           lines.push(
-            `| ${v.name} | ${v.type ?? ""} | ${pk} | ${settings} | ${hasEnum} | ${v.desc} |`,
+            `| ${v.name} | ${v.type ?? ""} | ${pk} | ${settings} | ${hasEnum} | ${hasDoc ? "✓" : ""} | ${v.desc} |`,
           );
+        }
+        if (variableDocs.length > 0) {
+          lines.push("\n## Variable documentation");
+          for (const { name, path } of variableDocs) {
+            lines.push(`- ${name}: ${path}`);
+          }
         }
 
         // Relationships involving this table
@@ -544,8 +439,10 @@ async function main() {
             ) {
               const pk = v.cle ? " [PK]" : "";
               const enum_ = v.hasMapping ? " [has enum]" : "";
+              const varDoc = variableDocPath(dict, t.name, v.name);
+              const doc = existsSync(varDoc) ? ` [doc: ${varDoc}]` : "";
               matches.push(
-                `• **${t.name}.${v.name}** : ${v.type ?? "?"}${pk}${enum_}${v.desc ? ` — ${v.desc}` : ""}`,
+                `• **${t.name}.${v.name}** : ${v.type ?? "?"}${pk}${enum_}${doc}${v.desc ? ` — ${v.desc}` : ""}`,
               );
             }
           }
@@ -777,7 +674,7 @@ async function main() {
         if (dicts.length === 0) {
           return { content: [{ type: "text", text: "Reload complete — no dictionary found. Please add .rd files via the f4data extension." }] };
         }
-        const kb = buildKnowledgeBase(dicts);
+        const kb = buildKnowledgeBaseMarkdown(dicts);
         return {
           content: [{
             type: "text",

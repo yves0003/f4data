@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { addAllDictionaries } from "./commands/addDictionaries";
 import {
   AddInfoTitleView,
+  checkFileExistsSync,
   findMatchingDirectory,
   getAllMarkdownFiles,
   getFilesByExtension,
@@ -29,9 +30,15 @@ import {
 } from "./helpers/getAllGlobalKeys";
 import { syncSharedFile } from "./helpers/mcpSync";
 import { syncClientsConfig } from "./helpers/clientsSync";
+import { syncContextCli } from "./helpers/contextCliSync";
+import { registerRdDiagnostics } from "./helpers/rdDiagnostics";
 import { exportToExcel } from "./commands/exportToExcel";
 import { DictionaryPrivDec } from "./providers/dictionaryPrivDec";
+import { VariableDocDec } from "./providers/variableDocDec";
+import { DocPanelDiag } from "./panels/docPanel";
 import { saveKnowledgeBase } from "./helpers/knowledgeBase";
+import { mkdir, writeFile } from "fs/promises";
+import { existsSync, statSync } from "fs";
 
 interface State {
   title: string;
@@ -75,8 +82,11 @@ export async function activate(context: vscode.ExtensionContext) {
     links: RefNode[];
   } = { name: "", tables: [], mappings: [], links: [] };
   let listVarTabsInfo: OutputTable | undefined;
+  let currentDictDir: string = "";
   const dictionaryProvider = new DictionaryProvider(context);
   void syncClientsConfig(context.extensionPath);
+  void syncContextCli(context.extensionPath, context.extension.packageJSON.version);
+  registerRdDiagnostics(context);
   const dictionaryPrivDec = new DictionaryPrivDec(context);
   const dicListView = vscode.window.createTreeView("dic-list", {
     treeDataProvider: dictionaryProvider,
@@ -84,6 +94,14 @@ export async function activate(context: vscode.ExtensionContext) {
   dictionaryProvider.setView(dicListView);
   const dicTabProvider = new DicTabProvider();
   const dicTabVarProvider = new DicTabVarProvider();
+  const dicTabView = vscode.window.createTreeView("dic-tabs", {
+    treeDataProvider: dicTabProvider,
+  });
+  dicTabProvider.setView(dicTabView);
+  const dicVarView = vscode.window.createTreeView("dic-vars", {
+    treeDataProvider: dicTabVarProvider,
+  });
+  dicTabVarProvider.setView(dicVarView);
   const docProvider = new DocProvider();
   const mapProvider = new MapProvider();
   const title_tab = new AddInfoTitleView("dic-tabs", dicTabProvider);
@@ -91,6 +109,9 @@ export async function activate(context: vscode.ExtensionContext) {
 
   const dictDecoration =
     vscode.window.registerFileDecorationProvider(dictionaryPrivDec);
+  const variableDocDecoration = vscode.window.registerFileDecorationProvider(
+    new VariableDocDec(),
+  );
   const displayMapOnView = vscode.window.registerWebviewViewProvider(
     mapProvider.viewType,
     mapProvider,
@@ -105,19 +126,19 @@ export async function activate(context: vscode.ExtensionContext) {
         dicTabVarProvider.setData([]);
         docProvider.setData([]);
         mapProvider.setDataAndUpdateContent([], "");
-        title_tab.setTitle("Tables");
-        title_var.setTitle(`Variables`);
+        title_tab.setTitle(vscode.l10n.t("Tables"));
+        title_var.setTitle(vscode.l10n.t("Variables"));
         selectedDic = [];
         selectedTab = "";
         listVarTabsInfo = undefined;
         listTabsInfo = { name: "", tables: [], mappings: [], links: [] };
-        vscode.window.showInformationMessage("Actualisé !!!!");
+        vscode.window.showInformationMessage(vscode.l10n.t("Refreshed!"));
         vscode.commands.executeCommand(
           "workbench.action.focusActiveEditorGroup",
         );
         //dictionaryProvider.refresh();
       } else {
-        vscode.window.showErrorMessage("Error : Actualisation!!!!");
+        vscode.window.showErrorMessage(vscode.l10n.t("Error: refresh failed!"));
       }
     },
   );
@@ -143,8 +164,19 @@ export async function activate(context: vscode.ExtensionContext) {
       }
       const list_dics = await getFilesByExtension(state.link, "rd");
       const list_snippet = await getFilesByExtension(state.link, "json");
-      const snippetlink = list_snippet.find((e) =>
-        e.filename.toLowerCase().includes("sas"),
+      const snippetLanguageMarkers: Record<string, string> = {
+        sas: "sas",
+        python: "python",
+      };
+      const detectedSnippets = Object.fromEntries(
+        Object.entries(snippetLanguageMarkers)
+          .map(([language, marker]) => {
+            const match = list_snippet.find((e) =>
+              e.filename.toLowerCase().includes(marker),
+            );
+            return match ? [language, match.filePath] : undefined;
+          })
+          .filter((entry): entry is [string, string] => entry !== undefined),
       );
       //const savedDictionaries = config.get("list") as listDico;
       const savedDictionaries = (getAllGlobalState(context)["f4data.list"] ||
@@ -169,96 +201,247 @@ export async function activate(context: vscode.ExtensionContext) {
       void syncSharedFile(
         getAllGlobalState(context)["f4data.list"] as listDico,
       );
-      if (snippetlink) {
+      if (Object.keys(detectedSnippets).length > 0) {
         const globalStateUpdate = updateGlobalState(context);
-        await globalStateUpdate("f4data.snippetPath", snippetlink.filePath);
+        const existingSnippets = (getAllGlobalState(context)["f4data.snippets"] ||
+          {}) as Record<string, string>;
+        await globalStateUpdate("f4data.snippets", {
+          ...existingSnippets,
+          ...detectedSnippets,
+        });
         vscode.window.showInformationMessage(
-          "SAS snippet path updated. Please reload the window to apply.",
+          vscode.l10n.t("Snippets updated. Please reload the window to apply."),
         );
       }
       dictionaryProvider.refresh();
     },
   );
-  const commandClickOnDicItem = vscode.commands.registerCommand(
-    "f4data.clickOnDicItem",
-    async (dicItem: Dictionary) => {
-      //vscode.commands.executeCommand("f4data.refreshAll");
-      if (listTabsInfo.name !== dicItem.label) {
+  // Shared by the tree click handler and the markdown "reveal in sidebar"
+  // command, so both go through the exact same load path. Returns whether
+  // `dicItem` ends up the active dictionary (already was, or loaded fine).
+  // Checked on every call (even re-clicking the already-active dictionary)
+  // so a .rd file deleted from disk is caught instead of surfacing as a raw
+  // worker ENOENT error — see parserWorker.ts's unguarded createReadStream.
+  async function loadDictionary(dicItem: Dictionary): Promise<boolean> {
+    const selectDicLink = dictionaryProvider.on_item_clicked(dicItem);
+    if (!selectDicLink || !existsSync(selectDicLink)) {
+      vscode.window.showErrorMessage(
+        vscode.l10n.t(
+          "Dictionary '{0}' no longer exists on disk and was removed from the list",
+          dicItem.label,
+        ),
+      );
+      const dictionaries = (getAllGlobalState(context)["f4data.list"] ||
+        []) as listDico;
+      const remaining = dictionaries.filter((d) => d.name !== dicItem.label);
+      await updateGlobalState(context)("f4data.list", remaining);
+      void syncSharedFile(remaining);
+      dictionaryProvider.refresh();
+      if (listTabsInfo.name === dicItem.label) {
+        // The vanished dictionary was the one currently displayed —
+        // nothing left on disk to back its tables/variables/docs either.
         dicTabProvider.setData([]);
         dicTabVarProvider.setData([]);
         docProvider.setData([]);
         mapProvider.setDataAndUpdateContent([], "");
-        const selectDicLink = dictionaryProvider.on_item_clicked(dicItem);
-        listTabsInfo = await parseFileInWorker(selectDicLink, dicItem.label);
-        dicTabProvider.setLink(path.dirname(selectDicLink || ""));
-        dicTabProvider.setData(
-          listTabsInfo.tables.sort((a, b) => a.name.localeCompare(b.name)),
-        );
-        title_tab.setTitle(
-          `Tables${
-            listTabsInfo.tables.length > 0
-              ? ` (${listTabsInfo.tables.length})`
-              : ""
-          }`,
-        );
-        title_var.setTitle(`Variables`);
+        title_tab.setTitle(vscode.l10n.t("Tables"));
+        title_var.setTitle(vscode.l10n.t("Variables"));
+        selectedDic = [];
+        selectedTab = "";
         listVarTabsInfo = undefined;
-        selectedDic = listTabsInfo.tables;
-        allMappDic = listTabsInfo.mappings;
-
-        const docFolder = findMatchingDirectory(
-          path.dirname(selectDicLink || ""),
-          ["documents", "docs", "doc", "document"],
-          { caseSensitive: false },
-        );
-        if (docFolder) {
-          const listDocs = await getAllMarkdownFiles(docFolder);
-          docProvider.setData(
-            listDocs.sort((a, b) => a.filename.localeCompare(b.filename)),
-          );
-        } else {
-          docProvider.setData([]);
+        listTabsInfo = { name: "", tables: [], mappings: [], links: [] };
+        currentDictDir = "";
+        if (
+          MapPanelDiag.currentPanel?.getTitle() === `graph : ${dicItem.label}`
+        ) {
+          MapPanelDiag.currentPanel?.dispose();
         }
-        dictionaryProvider.revealItem(dicItem.label);
+        if (
+          SearchPanelDiag.currentPanel?.getTitle() ===
+          `search : ${dicItem.label}`
+        ) {
+          SearchPanelDiag.currentPanel?.dispose();
+        }
       }
+      return false;
+    }
+    if (listTabsInfo.name !== dicItem.label) {
+      dicTabProvider.setData([]);
+      dicTabVarProvider.setData([]);
+      docProvider.setData([]);
+      mapProvider.setDataAndUpdateContent([], "");
+      dictionaryProvider.setLoading(dicItem.label, true);
+      try {
+        listTabsInfo = await parseFileInWorker(selectDicLink, dicItem.label);
+      } finally {
+        dictionaryProvider.setLoading(dicItem.label, false);
+      }
+      currentDictDir = path.dirname(selectDicLink || "");
+      selectedTab = "";
+      dicTabProvider.setLink(currentDictDir);
+      dicTabProvider.setData(
+        listTabsInfo.tables.sort((a, b) => a.name.localeCompare(b.name)),
+      );
+      title_tab.setTitle(
+        listTabsInfo.tables.length > 0
+          ? vscode.l10n.t("Tables ({0})", listTabsInfo.tables.length)
+          : vscode.l10n.t("Tables"),
+      );
+      title_var.setTitle(vscode.l10n.t("Variables"));
+      listVarTabsInfo = undefined;
+      selectedDic = listTabsInfo.tables;
+      allMappDic = listTabsInfo.mappings;
+
+      const docFolder = findMatchingDirectory(
+        currentDictDir,
+        ["documents", "docs", "doc", "document"],
+        { caseSensitive: false },
+      );
+      if (docFolder) {
+        const listDocs = await getAllMarkdownFiles(docFolder);
+        docProvider.setData(
+          listDocs.sort((a, b) => a.filename.localeCompare(b.filename)),
+        );
+      } else {
+        docProvider.setData([]);
+      }
+      dictionaryProvider.revealItem(dicItem.label);
+    }
+    return listTabsInfo.name === dicItem.label;
+  }
+  // Shared by the tree click handler and the "reveal in sidebar" command.
+  // Returns whether `tableLabel` ends up the selected table.
+  function selectTable(tableLabel: string): boolean {
+    if (selectedTab === tableLabel) {
+      return true;
+    }
+    if (selectedDic.length === 0) {
+      return false;
+    }
+    listVarTabsInfo = selectedDic.find((dict) => dict.name === tableLabel);
+    if (!listVarTabsInfo) {
+      selectedTab = "";
+      dicTabVarProvider.setData([]);
+      vscode.window.showWarningMessage(
+        vscode.l10n.t("No variables for: {0}", tableLabel),
+      );
+      return false;
+    }
+    selectedTab = tableLabel;
+    dicTabVarProvider.setLink(currentDictDir, tableLabel);
+    dicTabVarProvider.setData(listVarTabsInfo.variables.sort(sortVars));
+    title_var.setTitle(
+      listVarTabsInfo.variables.length > 0
+        ? vscode.l10n.t("Variables ({0})", listVarTabsInfo.variables.length)
+        : vscode.l10n.t("Variables"),
+    );
+    return true;
+  }
+  const commandClickOnDicItem = vscode.commands.registerCommand(
+    "f4data.clickOnDicItem",
+    async (dicItem: Dictionary) => {
+      await loadDictionary(dicItem);
     },
   );
   const commandClickOnTable = vscode.commands.registerCommand(
     "f4data.clickOnTable",
     async (item) => {
-      if (selectedDic.length > 0) {
-        listVarTabsInfo = selectedDic.find((dict) => dict.name === item.label);
-        if (listVarTabsInfo) {
-          selectedTab = item.label;
-          dicTabVarProvider.setData(listVarTabsInfo.variables.sort(sortVars));
-          title_var.setTitle(
-            `Variables${
-              listVarTabsInfo.variables.length > 0
-                ? ` (${listVarTabsInfo.variables.length})`
-                : ""
-            }`,
-          );
-        } else {
-          selectedTab = "";
-          dicTabVarProvider.setData([]);
-          vscode.window.showWarningMessage(`No vars for : ${item.label}`);
-        }
+      selectTable(item.label);
+    },
+  );
+  const revealInSidebar = vscode.commands.registerCommand(
+    "f4data.revealInSidebar",
+    async (dictionary: string, table?: string, variable?: string) => {
+      const dictionaries = (getAllGlobalState(context)["f4data.list"] ||
+        []) as listDico;
+      const dictInfo = dictionaries.find((dic) => dic.name === dictionary);
+      if (!dictInfo) {
+        vscode.window.showWarningMessage(
+          vscode.l10n.t("Dictionary not found: {0}", dictionary),
+        );
+        return;
       }
+      const dicItem = new Dictionary(
+        dictInfo.name || "",
+        dictInfo.disable,
+        dictInfo.work_dir,
+      );
+      const loaded = await loadDictionary(dicItem);
+      if (!loaded) {
+        vscode.window.showWarningMessage(
+          vscode.l10n.t("Could not load dictionary: {0}", dictionary),
+        );
+        return;
+      }
+      dictionaryProvider.revealItem(dictionary);
+      if (!table) {
+        return;
+      }
+      if (!selectTable(table)) {
+        return;
+      }
+      dicTabProvider.revealItem(table);
+      if (!variable) {
+        return;
+      }
+      if (!dicTabVarProvider.revealItem(variable)) {
+        vscode.window.showWarningMessage(
+          vscode.l10n.t(
+            "Variable '{0}' not found in table '{1}'",
+            variable,
+            table,
+          ),
+        );
+      }
+    },
+  );
+  // Lets a doc .md link open any path on disk, e.g.
+  // command:f4data.openFolder?["/absolute/path"] or, relative to the
+  // currently loaded dictionary, command:f4data.openFolder?["Documents"].
+  // Whether it's a folder or a file is decided with fs.statSync, never
+  // guessed from the path's shape — a folder can be named "archive.pdf"
+  // just as well as a real file can. revealFileInOS is a VS Code API
+  // command, not a shell spawn, so folders already work the same way on
+  // Windows/macOS/Linux; a .md file opens in our own viewer, anything else
+  // is handed to the OS's default application for that file type.
+  const openFolder = vscode.commands.registerCommand(
+    "f4data.openFolder",
+    async (folderPath: string) => {
+      const resolved = path.isAbsolute(folderPath)
+        ? folderPath
+        : path.resolve(currentDictDir || "", folderPath);
+      if (!existsSync(resolved)) {
+        vscode.window.showWarningMessage(
+          vscode.l10n.t("Path not found: {0}", folderPath),
+        );
+        return;
+      }
+      if (statSync(resolved).isDirectory()) {
+        await vscode.commands.executeCommand(
+          "revealFileInOS",
+          vscode.Uri.file(resolved),
+        );
+        return;
+      }
+      if (path.extname(resolved).toLowerCase() === ".md") {
+        DocPanelDiag.render(resolved, listTabsInfo.name, context.extensionUri);
+        return;
+      }
+      await vscode.env.openExternal(vscode.Uri.file(resolved));
     },
   );
   const displayDoc = vscode.commands.registerCommand(
     "f4data.clickOnDoc",
     async (item) => {
       if (item.filePath) {
-        const markdownUri = vscode.Uri.file(item.filePath);
-        //await vscode.commands.executeCommand("vscode.open", markdownUri);
-        await vscode.commands.executeCommand(
-          "markdown.showPreview",
-          markdownUri,
+        DocPanelDiag.render(
+          item.filePath,
+          listTabsInfo.name,
+          context.extensionUri,
         );
       } else {
         vscode.window.showWarningMessage(
-          "No markdown file associated with this item.",
+          vscode.l10n.t("No markdown file associated with this item."),
         );
       }
     },
@@ -268,9 +451,9 @@ export async function activate(context: vscode.ExtensionContext) {
     (item) => {
       if (item && item.label) {
         vscode.env.clipboard.writeText(item.valName);
-        vscode.window.showInformationMessage(`Copied`);
+        vscode.window.showInformationMessage(vscode.l10n.t("Copied"));
       } else {
-        vscode.window.showWarningMessage("No label to copy.");
+        vscode.window.showWarningMessage(vscode.l10n.t("No label to copy."));
       }
     },
   );
@@ -305,8 +488,8 @@ export async function activate(context: vscode.ExtensionContext) {
       dicTabProvider.setData([]);
       dicTabVarProvider.setData([]);
       docProvider.setData([]);
-      title_var.setTitle(`Variables`);
-      title_tab.setTitle("Tables");
+      title_var.setTitle(vscode.l10n.t("Variables"));
+      title_tab.setTitle(vscode.l10n.t("Tables"));
       selectedTab = "";
       if (MapPanelDiag.currentPanel?.getTitle() === `graph : ${item.label}`) {
         MapPanelDiag.currentPanel?.dispose();
@@ -348,11 +531,13 @@ export async function activate(context: vscode.ExtensionContext) {
             item.valName,
           );
         } else {
-          vscode.window.showErrorMessage(`Mapping Values are not defined`);
+          vscode.window.showErrorMessage(
+            vscode.l10n.t("Mapping values are not defined"),
+          );
         }
         vscode.commands.executeCommand("mappingApanel.focus");
       } else {
-        vscode.window.showErrorMessage(`Dictionay not defined`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Dictionary not defined"));
       }
     },
   );
@@ -361,7 +546,7 @@ export async function activate(context: vscode.ExtensionContext) {
     async (item) => {
       await dictionaryProvider.on_update_work_dir(item);
       dictionaryProvider.refresh();
-      vscode.window.showInformationMessage(`Directory added`);
+      vscode.window.showInformationMessage(vscode.l10n.t("Directory added"));
     },
   );
   const updateWorkDir = vscode.commands.registerCommand(
@@ -369,7 +554,7 @@ export async function activate(context: vscode.ExtensionContext) {
     async (item) => {
       await dictionaryProvider.on_update_work_dir(item);
       dictionaryProvider.refresh();
-      vscode.window.showInformationMessage(`Directory updated`);
+      vscode.window.showInformationMessage(vscode.l10n.t("Directory updated"));
     },
   );
   const clickOnVar = vscode.commands.registerCommand(
@@ -416,13 +601,17 @@ export async function activate(context: vscode.ExtensionContext) {
       const table = jsonToExcelTable(tableToCopy);
       try {
         if (table === "") {
-          vscode.window.showErrorMessage(`Failed to copy : No tabs`);
+          vscode.window.showErrorMessage(
+            vscode.l10n.t("Failed to copy: no tables"),
+          );
         } else {
           await vscode.env.clipboard.writeText(table);
-          vscode.window.showInformationMessage(`Copied`);
+          vscode.window.showInformationMessage(vscode.l10n.t("Copied"));
         }
       } catch (err) {
-        vscode.window.showErrorMessage(`Failed to copy : ${err}`);
+        vscode.window.showErrorMessage(
+          vscode.l10n.t("Failed to copy: {0}", String(err)),
+        );
       }
     },
   );
@@ -437,21 +626,68 @@ export async function activate(context: vscode.ExtensionContext) {
         const table = jsonToExcelTable(tableToCopy);
         try {
           await vscode.env.clipboard.writeText(table);
-          vscode.window.showInformationMessage(`Copied`);
+          vscode.window.showInformationMessage(vscode.l10n.t("Copied"));
         } catch (err) {
-          vscode.window.showErrorMessage(`Failed to copy : ${err}`);
+          vscode.window.showErrorMessage(
+            vscode.l10n.t("Failed to copy: {0}", String(err)),
+          );
         }
       } else {
-        vscode.window.showErrorMessage(`Failed to copy : No vars`);
+        vscode.window.showErrorMessage(
+          vscode.l10n.t("Failed to copy: no variables"),
+        );
       }
     },
   );
   const viewDocOnTable = vscode.commands.registerCommand(
     "f4data.viewDocOnTable",
     async (item) => {
-      vscode.window.showInformationMessage(item.label);
-      const markdownUri = vscode.Uri.file(item.docLink);
-      await vscode.commands.executeCommand("markdown.showPreview", markdownUri);
+      DocPanelDiag.render(
+        item.docLink,
+        listTabsInfo.name,
+        context.extensionUri,
+      );
+    },
+  );
+  const createVarDoc = vscode.commands.registerCommand(
+    "f4data.createVarDoc",
+    async (item) => {
+      const canCreateDoc = vscode.workspace
+        .getConfiguration("f4data")
+        .get<boolean>("variables.canCreateDoc", false);
+      if (!canCreateDoc) {
+        // The menu entry is already hidden via the matching `when` clause
+        // (config.f4data.variables.canCreateDoc) — this guards the command
+        // itself, since a hidden menu entry doesn't stop the command from
+        // being run directly (e.g. via the Command Palette).
+        vscode.window.showWarningMessage(
+          vscode.l10n.t(
+            "Creating variable documentation is disabled. Enable it in Settings (f4data.variables.canCreateDoc) to use this.",
+          ),
+        );
+        return;
+      }
+      if (!item?.docLink) {
+        vscode.window.showErrorMessage(
+          vscode.l10n.t(
+            "Cannot determine the documentation path for this variable.",
+          ),
+        );
+        return;
+      }
+      try {
+        await mkdir(path.dirname(item.docLink), { recursive: true });
+        if (!checkFileExistsSync(item.docLink)) {
+          await writeFile(item.docLink, "", "utf-8");
+        }
+        const doc = await vscode.workspace.openTextDocument(item.docLink);
+        await vscode.window.showTextDocument(doc);
+        dicTabVarProvider.refresh();
+      } catch (err) {
+        vscode.window.showErrorMessage(
+          vscode.l10n.t("Failed to create documentation: {0}", String(err)),
+        );
+      }
     },
   );
   const openSearchFromExplorer = vscode.commands.registerCommand(
@@ -478,9 +714,16 @@ export async function activate(context: vscode.ExtensionContext) {
     "f4data.generateContext",
     async () => {
       await saveKnowledgeBase(getAllGlobalState(context)["f4data.list"]);
-      await vscode.window.showInformationMessage(`Context saved`);
+      await vscode.window.showInformationMessage(vscode.l10n.t("Context saved"));
     },
   );
+  const openSettings = vscode.commands.registerCommand("f4data.openSettings", async () => {
+    await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:yves0003.f4data");
+  });
+  context.subscriptions.push(dicTabView);
+  context.subscriptions.push(dicVarView);
+  context.subscriptions.push(revealInSidebar);
+  context.subscriptions.push(openFolder);
   context.subscriptions.push(copyVarVal);
   context.subscriptions.push(displayDoc);
   context.subscriptions.push(refreshAll);
@@ -499,31 +742,31 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(copyTableToCSV);
   context.subscriptions.push(copyVarsToCSV);
   context.subscriptions.push(viewDocOnTable);
+  context.subscriptions.push(createVarDoc);
   context.subscriptions.push(commandExportToExcel);
   context.subscriptions.push(commandExportAllToExcel);
   context.subscriptions.push(deactivateCopy);
   context.subscriptions.push(activateCopy);
   context.subscriptions.push(completionItemProvider(context));
   context.subscriptions.push(dictDecoration);
+  context.subscriptions.push(variableDocDecoration);
   context.subscriptions.push(openSearchFromExplorer);
   context.subscriptions.push(openMapFromExplorer);
   context.subscriptions.push(generateContext);
+  context.subscriptions.push(openSettings);
 
   vscode.window.registerTreeDataProvider("dic-list", dictionaryProvider);
-  vscode.window.registerTreeDataProvider("dic-tabs", dicTabProvider);
-  vscode.window.registerTreeDataProvider("dic-vars", dicTabVarProvider);
   vscode.window.registerTreeDataProvider("dic-docs", docProvider);
 
-  // vscode.workspace.onDidChangeConfiguration((e) => {
-  //   if (e.affectsConfiguration("f4data.snippetPath")) {
-  //     vscode.window.showInformationMessage(
-  //       "SAS snippet path updated. Please reload the window to apply."
-  //     );
-  //   }
-  //   if (e.affectsConfiguration("f4data.list")) {
-  //     updateContextBasedOnConfig(config);
-  //   }
-  // });
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("f4data.snippets")) {
+        vscode.window.showInformationMessage(
+          vscode.l10n.t("Snippets updated. Please reload the window to apply."),
+        );
+      }
+    }),
+  );
 
   return {
     extendMarkdownIt(md: any) {

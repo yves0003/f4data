@@ -1,4 +1,4 @@
-![f4data](https://img.shields.io/badge/f4data-0.7.5-blue)
+![f4data](https://img.shields.io/badge/f4data-0.8.7-blue)
 
 # f4data — Data Dictionary for VS Code
 
@@ -13,8 +13,11 @@
 - [Getting Started](#getting-started)
 - [File Format (.rd)](#file-format-rd)
 - [Supported File Types](#supported-file-types)
+- [Configuration](#configuration)
+- [Commands](#commands)
+- [AI Integration](#ai-integration)
 - [Troubleshooting](#troubleshooting)
-- [Contributing](#contributing)
+- [Roadmap](#roadmap)
 - [License](#license)
 
 ---
@@ -26,11 +29,13 @@ f4data enables seamless data dictionary management within VS Code:
 - 📚 **Navigate Dictionaries** — List and explore multiple dictionaries with ease
 - 📊 **Visualize Tables** — Interactive canvas view with zoom, pan, and intelligent layout
 - 🔍 **Explore Variables** — Browse all columns, types, constraints, and mappings per table
-- 📖 **Markdown Documentation** — Attach rich documentation to tables and dictionaries
+- 📖 **Rich Markdown Documentation** — Attach documentation to dictionaries, tables and variables, rendered with math (KaTeX), adaptive syntax highlighting, task lists, footnotes, emoji, images, copy-to-clipboard code blocks, and cross-links to other tables/variables/mappings (`[[...]]`)
 - 🔗 **Define Relationships** — Create foreign keys and multi-table relationships with visual links
 - 📥 **Export to Excel** — Generate formatted data sheets from your schema definitions
+- 🤖 **AI-Ready Context** — Generate a knowledge base (`knowledge_base.md`) from your dictionaries, or expose them live to any MCP-compatible AI client via the bundled MCP server
 - ⚙️ **Manage Workspace** — Set working directories and persist configuration per dictionary
 - 🔄 **Real-time Updates** — Reload dictionaries on file changes (with refresh command)
+- 🌍 **Localized** — Available in English, French and European Portuguese
 
 ---
 
@@ -59,6 +64,7 @@ Create a new folder for each data dictionary you want to manage:
 my_database/
 ├── Documents/        # General documentation (optional)
 ├── Tables/           # Table-specific docs (optional)
+├── Variables/        # Variable-specific docs (optional)
 └── schema.rd         # Table & relationship definitions (required)
 ```
 
@@ -116,7 +122,25 @@ ref: order_items.order_id - orders.id
 Create markdown files to enhance your data dictionary:
 
 - **`Documents/` folder** — Store general documentation (Change logs, modus operandi, etc.)
-- **`Tables/` folder** — Store table-specific documentation (naming conventions, business logic, examples)
+- **`Tables/` folder** — Store table-specific documentation (naming conventions, business logic, examples). One file per table, named after the table (e.g. `USERS.md`).
+- **`Variables/` folder** — Store variable-specific documentation, one subfolder per table (e.g. `Variables/USERS/EMAIL.md`), for columns that need more context than a short description.
+
+Right-click a variable in the **Variables** view and choose **Create variable documentation** to scaffold the file (and its folder) automatically. A variable with documentation shows its icon tinted green in the sidebar.
+
+#### Markdown rendering
+
+Documentation is rendered in a dedicated preview panel (not VS Code's built-in markdown preview), with support for:
+
+- **Math** — LaTeX via KaTeX (`$inline$` and `$$block$$`)
+- **Syntax highlighting** — adaptive to your current light/dark/high-contrast theme, SAS included
+- **Task lists** (`- [x] done`), **footnotes** (`[^1]`), **heading anchors**, **emoji shortcodes** (`:tada:`)
+- **Images** — local files, `https://` URLs, and `data:` URIs
+- **Copy-to-clipboard button** on every code block
+- **Cross-links** to another table, variable or mapping with `[[DictionaryName.TableName]]`, `[[TableName.VariableName]]` or `[[MappingName]]`
+- **Links to any file or folder** — `[Open folder](../relative/path)` opens it in your OS file explorer; a link to another `.md` file opens it in the same documentation panel; a link to any other file (e.g. `.pdf`, `.xlsx`, `.docx`) opens it with your system's default application
+- **`command:` links** to run `f4data.*` commands or a safe subset of built-in VS Code commands (`workbench.*`, `editor.*`, `vscode.*`, `view.*` with no arguments)
+
+Documents opened from different places (sidebar, a table, a variable) that resolve to the same file share a single tab instead of opening duplicates.
 
 Example structure:
 ```
@@ -125,8 +149,11 @@ my_database/
 │   ├── Change_Log.md
 │   ├── Architecture.md
 ├── Tables/
-│   ├── users.md
-│   ├── orders.md
+│   ├── USERS.md
+│   ├── ORDERS.md
+├── Variables/
+│   ├── USERS/
+│   │   └── EMAIL.md
 └── schema.rd
 ```
 
@@ -197,8 +224,8 @@ ref: table1.column - table2.column
 | Format | Purpose | Status |
 |--------|---------|--------|
 | `.rd` | Schema definitions (tables, variables, mappings, relationships) | ✅ Fully supported |
-| `.md` | Documentation (markdown) for tables and dictionaries | ✅ Fully supported |
-| `.pdf` | PDF documentation | 🔄 Planned |
+| `.md` | Documentation (markdown) for tables and dictionaries, rendered in a dedicated panel | ✅ Fully supported |
+| `.pdf`, `.xlsx`, `.docx`, … | Linked from documentation | ✅ Opened with your system's default application |
 
 ---
 
@@ -206,11 +233,14 @@ ref: table1.column - table2.column
 
 ### Settings
 
-Access settings via **Preferences > Settings > f4data**:
+Access settings via **Preferences > Settings > f4data** (or the ⚙️ gear button in the Dictionaries view title bar):
 
 - `f4data.excel.tableHeaderExcelColor.default` — Header color for default tables
 - `f4data.excel.tableHeaderExcelColor.tables` — Header color for table sheets
-- (More settings available in `package.json`)
+- `f4data.excel.tableHeaderExcelColor.mapping` — Header color for mapping sheets
+  - The three color settings accept a hex string; open your `settings.json` as JSON to get a color swatch/picker on them.
+- `f4data.variables.canCreateDoc` — Show the option to create documentation for a variable
+- `f4data.snippets` — Maps a language id to the path of its SAS-style snippets JSON file, e.g. `{ "sas": "/path/to/sas.json", "python": "/path/to/python.json" }`. Overrides the automatic detection (any `.json` file containing the language name, found when adding a dictionary) for that language. Reload the window after changing it.
 
 ### Working Directory
 
@@ -225,10 +255,26 @@ For each dictionary, you can set a **working directory** via:
 
 | Command | Description |
 |---------|-------------|
-| `f4data.refreshDictsDir` | Reload all dictionaries |
+| `f4data.refreshAll` | Reload all dictionaries |
 | `f4data.addDictionaries` | Add a new dictionary |
-| `f4data.exportToExcel` | Export schema to Excel |
+| `f4data.exportToExcel` | Export the selected dictionary's schema to Excel |
+| `f4data.exportAllToExcel` | Export every dictionary's schema to Excel |
+| `f4data.generateContext` | Generate a `knowledge_base.md` summarizing all your dictionaries, for use with an AI assistant |
+| `f4data.searchWebview` | Search across a dictionary's tables and variables |
+| `f4data.mapWebview` | Open the interactive table/relationship diagram |
+| `f4data.openFolder` | Open a folder in your OS file explorer, a `.md` file in the documentation panel, or any other file with its default application |
+| `f4data.openSettings` | Open f4data's settings |
 | `f4data.clickOnDicItem` | Navigate to dictionary item |
+| `f4data.createVarDoc` | Scaffold a documentation file for a variable |
+
+---
+
+## AI Integration
+
+f4data can feed your data dictionaries to an AI assistant in two complementary ways:
+
+- **Knowledge base file** — run **f4data: Generate Context** to write a `knowledge_base.md` describing every dictionary (tables, variables, descriptions, enum values, relationships, and links to any extended documentation). Attach it to a chat, or use it as a project rules/Skill/`AGENTS.md` file for any AI coding tool that doesn't support MCP.
+- **MCP server** (`packages/mcp-server`) — a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the same dictionaries live to any MCP-compatible client (Claude Desktop, Claude Code, etc.), through tools such as `list_tables`, `get_table_schema`, `search_variables`, `get_relationships`, `get_enum_values`, `search_enum_values` and `describe_database` — plus `reload_dictionaries` to pick up changes without restarting. It also ships a CLI to generate the same `knowledge_base.md` outside of VS Code.
 
 ---
 
@@ -241,7 +287,7 @@ For each dictionary, you can set a **working directory** via:
 **Solutions:**
 - Ensure your folder contains a `.rd` file
 - Check that the folder structure matches the expected format
-- Run **f4data: Refresh Dictionaries** command (Cmd+Shift+P / Ctrl+Shift+P)
+- Run **f4data: Refresh all** command (Cmd+Shift+P / Ctrl+Shift+P)
 - Reload VS Code (Cmd+R / Ctrl+R)
 
 ### Syntax Highlighting Not Working
@@ -282,7 +328,8 @@ Found a bug or have a feature request? [Open an issue on GitHub](https://github.
 - [x] View dictionaries and tables
 - [x] Visualize table relationships
 - [x] Export to Excel
-- [ ] Multi-language support
+- [x] Multi-language support (English, French, European Portuguese)
+- [x] AI integration (knowledge base generation, MCP server)
 - [ ] Advanced search filters
 
 ---

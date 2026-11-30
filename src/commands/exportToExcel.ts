@@ -21,16 +21,16 @@ export async function exportToExcel(
       canSelectFiles: false,
       canSelectFolders: true,
       canSelectMany: false,
-      openLabel: "Sélectionner",
+      openLabel: vscode.l10n.t("Select"),
     });
     if (dir) {
       selectedDir = dir[0].fsPath;
     } else {
-      vscode.window.showErrorMessage("error.exportToExcel : no dir");
+      vscode.window.showErrorMessage(vscode.l10n.t("Export to Excel: no directory selected"));
       return undefined;
     }
   } catch (error) {
-    vscode.window.showErrorMessage("error.exportToExcel: catch error");
+    vscode.window.showErrorMessage(vscode.l10n.t("Export to Excel: an error occurred"));
     return undefined;
   }
 
@@ -41,7 +41,7 @@ export async function exportToExcel(
   }
 
   if (dirWithLink.length === 0) {
-    vscode.window.showErrorMessage("No valid files to export");
+    vscode.window.showErrorMessage(vscode.l10n.t("No valid files to export"));
     return undefined;
   }
   const start = Date.now();
@@ -49,7 +49,7 @@ export async function exportToExcel(
   await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
-      title: "Generating Excel file",
+      title: vscode.l10n.t("Generating Excel file"),
       cancellable: true,
     },
     async (progress, token) => {
@@ -72,24 +72,27 @@ export async function exportToExcel(
           errors.push(result);
         }
       });
-      progress.report({ message: "Done ✔" });
+      progress.report({ message: vscode.l10n.t("Done ✔") });
     },
   );
 
   if (errors.length) {
     vscode.window.showWarningMessage(
-      `Export completed with ${errors.length} error(s). Check logs.`,
+      vscode.l10n.t("Export completed with {0} error(s). Check logs.", errors.length),
     );
   } else {
     const duration = Date.now() - start;
+    const exportedLabel = dictName
+      ? `${dictName}.xlsx`
+      : vscode.l10n.t("All Excel files");
     if (duration < 2000) {
       await delay(2000 - duration);
       vscode.window.showInformationMessage(
-        `${dictName ? `${dictName}.xlsx` : "All Excel files"} exported successfully ✔`,
+        vscode.l10n.t("{0} exported successfully ✔", exportedLabel),
       );
     } else {
       vscode.window.showInformationMessage(
-        `${dictName ? `${dictName}.xlsx` : "All Excel files"} exported successfully ✔`,
+        vscode.l10n.t("{0} exported successfully ✔", exportedLabel),
       );
     }
   }
@@ -174,10 +177,12 @@ async function exportOneFile(
     const outputPath = path.join(selectedDir, `${listTabsInfo.name}.xlsx`);
     XLSX.writeFile(workbook, outputPath);
 
-    progress.report({ message: `Saved ${listTabsInfo.name}` });
+    progress.report({ message: vscode.l10n.t("Saved {0}", listTabsInfo.name) });
     return { success: true };
   } catch (error) {
-    vscode.window.showErrorMessage(`Export failed for ${dirInfo.name}`);
+    vscode.window.showErrorMessage(
+      vscode.l10n.t("Export failed for {0}", dirInfo.name ?? ""),
+    );
     return { success: false, name: dirInfo.name, error };
   }
 }

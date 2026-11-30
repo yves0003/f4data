@@ -7,7 +7,7 @@
     "type": "git",
     "url": "https://github.com/yves0003/f4data.git"
   },
-  "version": "0.7.5",
+  "version": "0.8.7",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -30,15 +30,15 @@
     {
       "href": "https://yveszendja.com",
       "description": "badge version",
-      "url": "https://img.shields.io/badge/f4data-0.7.5-blue"
+      "url": "https://img.shields.io/badge/f4data-0.8.7-blue"
     }
   ],
   "activationEvents": [
     "onStartupFinished",
-    "onView:dic-explorer",
-    "onLanguage:rd"
+    "onView:dic-explorer"
   ],
   "main": "./out/extension.js",
+  "l10n": "./l10n",
   "contributes": {
     "markdown.markdownItPlugins": true,
     "markdown.previewStyles": [
@@ -50,117 +50,143 @@
       "properties": {
         "f4data.excel.tableHeaderExcelColor.default": {
           "type": "string",
+          "format": "color-hex",
           "default": "#4F81BD",
-          "description": "Header color for default tables"
+          "description": "%config.tableHeaderExcelColor.default.description%"
         },
         "f4data.excel.tableHeaderExcelColor.tables": {
           "type": "string",
+          "format": "color-hex",
           "default": "#F79646",
-          "description": "Header color for tables sheets"
+          "description": "%config.tableHeaderExcelColor.tables.description%"
         },
         "f4data.excel.tableHeaderExcelColor.mapping": {
           "type": "string",
+          "format": "color-hex",
           "default": "#9BBB59",
-          "description": "Header color for mapping sheets"
+          "description": "%config.tableHeaderExcelColor.mapping.description%"
+        },
+        "f4data.variables.canCreateDoc": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.variables.canCreateDoc.description%"
+        },
+        "f4data.snippets": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "%config.snippets.description%"
         }
       }
     },
     "commands": [
       {
         "command": "f4data.generateContext",
-        "title": "Generate Context",
+        "title": "%command.generateContext.title%",
         "icon": "$(find-selection)"
       },
       {
+        "command": "f4data.openSettings",
+        "title": "%command.openSettings.title%",
+        "icon": "$(gear)"
+      },
+      {
         "command": "f4data.searchWebview",
-        "title": "Search in dictionary",
+        "title": "%command.searchWebview.title%",
         "icon": "$(eye)"
       },
       {
         "command": "f4data.mapWebview",
-        "title": "Display Webview",
+        "title": "%command.mapWebview.title%",
         "icon": "$(link)"
       },
       {
         "command": "f4data.exportAllToExcel",
-        "title": "Export all to XLSX",
+        "title": "%command.exportAllToExcel.title%",
         "icon": "$(save)"
       },
       {
         "command": "f4data.exportToExcel",
-        "title": "Export to XLSX"
+        "title": "%command.exportToExcel.title%"
       },
       {
         "command": "f4data.addDictionaries",
-        "title": "Add many dictionaries",
+        "title": "%command.addDictionaries.title%",
         "icon": "$(diff-added)"
       },
       {
         "command": "f4data.refreshAll",
-        "title": "Refresh all",
+        "title": "%command.refreshAll.title%",
         "icon": "$(refresh)"
       },
       {
         "command": "f4data.copyVarVal",
-        "title": "Copy",
+        "title": "%command.copyVarVal.title%",
         "icon": "$(files)"
       },
       {
         "command": "f4data.deleteAdict",
-        "title": "Hide"
+        "title": "%command.deleteAdict.title%"
       },
       {
         "command": "f4data.deactivateCopy",
-        "title": "Disable Export"
+        "title": "%command.deactivateCopy.title%"
       },
       {
         "command": "f4data.activateCopy",
-        "title": "Enable Export"
+        "title": "%command.activateCopy.title%"
       },
       {
         "command": "f4data.addWorkDir",
-        "title": "Add a working directory"
+        "title": "%command.addWorkDir.title%"
       },
       {
         "command": "f4data.updateWorkDir",
-        "title": "Update working directory"
+        "title": "%command.updateWorkDir.title%"
       },
       {
         "command": "f4data.openWorkDir",
-        "title": "Open working directory"
+        "title": "%command.openWorkDir.title%"
       },
       {
         "command": "f4data.displayMap",
-        "title": "Display the mapping",
+        "title": "%command.displayMap.title%",
         "icon": "$(info)"
       },
       {
         "command": "f4data.clickOnVar",
-        "title": "Click on a variable"
+        "title": "%command.clickOnVar.title%"
       },
       {
         "command": "f4data.copyTableToCSV",
-        "title": "Copy all infos",
+        "title": "%command.copyTableToCSV.title%",
         "icon": "$(files)"
       },
       {
         "command": "f4data.copyVarsToCSV",
-        "title": "Copy all infos",
+        "title": "%command.copyVarsToCSV.title%",
         "icon": "$(files)"
       },
       {
         "command": "f4data.viewDocOnTable",
-        "title": "Open the documentation",
+        "title": "%command.viewDocOnTable.title%",
         "icon": "$(book)"
       },
       {
+        "command": "f4data.createVarDoc",
+        "title": "%command.createVarDoc.title%",
+        "icon": "$(new-file)"
+      },
+      {
         "command": "f4data.openSearchFromExplorer",
-        "title": "f4data: Search in dictionary",
+        "title": "%command.openSearchFromExplorer.title%",
         "icon": "$(eye)"
       },
       {
         "command": "f4data.openMapFromExplorer",
-        "title": "f4data: Display Webview",
+        "title": "%command.openMapFromExplorer.title%",
         "icon": "$(link)"
       }
     ],
@@ -168,14 +194,14 @@
       "activitybar": [
         {
           "id": "dic-explorer",
-          "title": "Dictionary",
+          "title": "%viewContainer.dicExplorer.title%",
           "icon": "$(book)"
         }
       ],
       "panel": [
         {
           "id": "panel-Mapping",
-          "title": "Dictionary: Mapping",
+          "title": "%viewContainer.panelMapping.title%",
           "icon": "$(book)"
         }
       ]
@@ -183,7 +209,7 @@
     "views": {
       "panel-Mapping": [
         {
-          "name": "Panel Dictionary",
+          "name": "%view.panelDictionary.name%",
           "id": "mappingApanel",
           "type": "webview",
           "icon": ""
@@ -192,23 +218,23 @@
       "dic-explorer": [
         {
           "id": "dic-list",
-          "name": "Dictionaries",
+          "name": "%view.dicList.name%",
           "type": "tree",
           "icon": ""
         },
         {
           "id": "dic-tabs",
-          "name": "Tables",
+          "name": "%view.dicTabs.name%",
           "icon": ""
         },
         {
           "id": "dic-vars",
-          "name": "Variables",
+          "name": "%view.dicVars.name%",
           "icon": ""
         },
         {
           "id": "dic-docs",
-          "name": "Help and documents",
+          "name": "%view.dicDocs.name%",
           "icon": ""
         }
       ]
@@ -216,7 +242,7 @@
     "viewsWelcome": [
       {
         "id": "dic-welcome",
-        "contents": "👋 Bienvenue sur f4data.\nSélectionner le répertoire du dictionnaire que vous souhaitez afficher.\n[Ajouter un dictionnaire](command:f4data.addDictionaries)",
+        "contents": "%welcome.dicWelcome.contents%",
         "view": "dic-list"
       }
     ],
@@ -241,6 +267,11 @@
           "command": "f4data.exportAllToExcel",
           "when": "view == dic-list",
           "group": "navigation@1"
+        },
+        {
+          "command": "f4data.openSettings",
+          "when": "view == dic-list",
+          "group": "navigation@4"
         },
         {
           "command": "f4data.copyTableToCSV",
@@ -305,7 +336,7 @@
           "group": "1_delete"
         },
         {
-          "when": "view == dic-vars && viewItem == parent_with_map",
+          "when": "view == dic-vars && viewItem =~ /^map:/",
           "command": "f4data.displayMap",
           "group": "inline@1"
         },
@@ -313,6 +344,16 @@
           "when": "view == dic-tabs && viewItem == parent_with_docs",
           "command": "f4data.viewDocOnTable",
           "group": "inline@1"
+        },
+        {
+          "when": "view == dic-vars && viewItem =~ /:docs$/",
+          "command": "f4data.viewDocOnTable",
+          "group": "inline@2"
+        },
+        {
+          "when": "view == dic-vars && viewItem =~ /:nodocs$/ && config.f4data.variables.canCreateDoc",
+          "command": "f4data.createVarDoc",
+          "group": "1_docs"
         }
       ],
       "explorer/context": [
@@ -350,7 +391,7 @@
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run build:webview && npm run build:websearch && npm run build:mcp && npm run compile",
+    "vscode:prepublish": "npm run build:webview && npm run build:websearch && npm run build:cli && npm run compile",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile && npm run lint",
@@ -360,6 +401,7 @@
     "build:webview": "cd web && npm run build",
     "build:websearch": "cd web_search && npm run build",
     "build:mcp": "cd packages/mcp-server && npm run build",
+    "build:cli": "cd packages/mcp-server && npm run build:cli",
     "build:vsix": "vsce package -o ./packages"
   },
   "extensionKind": [
@@ -379,10 +421,19 @@
     "typescript": "^5.8.2"
   },
   "dependencies": {
+    "@vscode/markdown-it-katex": "^1.1.2",
+    "github-slugger": "^2.0.0",
+    "katex": "^0.16.47",
     "lodash": "^4.17.21",
+    "markdown-it": "^14.1.0",
+    "markdown-it-anchor": "^10.0.0",
     "markdown-it-collapsible": "^2.0.2",
+    "markdown-it-emoji": "^3.1.0",
+    "markdown-it-footnote": "^4.0.0",
+    "markdown-it-front-matter": "^0.2.4",
     "markdown-it-highlightjs": "^4.2.0",
     "markdown-it-prism": "^3.0.1",
+    "markdown-it-task-lists": "^2.1.1",
     "worker-threads": "^1.0.0",
     "xlsx-js-style": "^1.2.0"
   }
