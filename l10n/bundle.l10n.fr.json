@@ -66,5 +66,12 @@
   "Variable '{0}' not found in table '{1}'": "Variable '{0}' introuvable dans la table '{1}'",
   "Path not found: {0}": "Chemin introuvable : {0}",
   "Dictionary '{0}' no longer exists on disk and was removed from the list": "Le dictionnaire '{0}' n'existe plus sur le disque et a été retiré de la liste",
-  "Document not found": "Document introuvable"
+  "Document not found": "Document introuvable",
+  "JSON": "JSON",
+  "Claude Desktop, Cursor, VS Code (settings.json), Continue (config.json)...": "Claude Desktop, Cursor, VS Code (settings.json), Continue (config.json)...",
+  "YAML": "YAML",
+  "Continue (config.yaml)": "Continue (config.yaml)",
+  "Path only": "Chemin uniquement",
+  "Choose the config format for your MCP client": "Choisissez le format de configuration pour votre client MCP",
+  "Copied to clipboard — paste it into your MCP client's configuration.": "Copié dans le presse-papier — collez-le dans la configuration de votre client MCP."
 }

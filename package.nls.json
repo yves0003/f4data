@@ -6,6 +6,7 @@
   "config.snippets.description": "Maps a language id to the path of its snippets JSON file (e.g. { \"sas\": \"/path/to/sas.json\", \"python\": \"/path/to/python.json\" }). Overrides automatic detection for a given language when set. Reload the window to apply changes.",
   "command.generateContext.title": "Generate Context",
   "command.openSettings.title": "Open Settings",
+  "command.configureMcp.title": "f4data: Configure MCP Server",
   "command.searchWebview.title": "Search in dictionary",
   "command.mapWebview.title": "Display Webview",
   "command.exportAllToExcel.title": "Export all to XLSX",

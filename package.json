@@ -93,6 +93,10 @@
         "icon": "$(gear)"
       },
       {
+        "command": "f4data.configureMcp",
+        "title": "%command.configureMcp.title%"
+      },
+      {
         "command": "f4data.searchWebview",
         "title": "%command.searchWebview.title%",
         "icon": "$(eye)"

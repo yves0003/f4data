@@ -6,6 +6,7 @@
   "config.snippets.description": "Associa um identificador de linguagem ao caminho do respetivo ficheiro JSON de snippets (ex.: { \"sas\": \"/caminho/sas.json\", \"python\": \"/caminho/python.json\" }). Substitui a deteção automática para essa linguagem quando definido. Recarregue a janela para aplicar a alteração.",
   "command.generateContext.title": "Gerar o contexto",
   "command.openSettings.title": "Abrir as definições",
+  "command.configureMcp.title": "f4data: Configurar o MCP",
   "command.searchWebview.title": "Pesquisar no dicionário",
   "command.mapWebview.title": "Mostrar a webview",
   "command.exportAllToExcel.title": "Exportar tudo para XLSX",

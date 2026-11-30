@@ -30,7 +30,7 @@ import {
 } from "./helpers/getAllGlobalKeys";
 import { syncSharedFile } from "./helpers/mcpSync";
 import { syncClientsConfig } from "./helpers/clientsSync";
-import { syncContextCli } from "./helpers/contextCliSync";
+import { syncContextCli, syncMcpServer } from "./helpers/contextCliSync";
 import { registerRdDiagnostics } from "./helpers/rdDiagnostics";
 import { exportToExcel } from "./commands/exportToExcel";
 import { DictionaryPrivDec } from "./providers/dictionaryPrivDec";
@@ -39,6 +39,7 @@ import { DocPanelDiag } from "./panels/docPanel";
 import { saveKnowledgeBase } from "./helpers/knowledgeBase";
 import { mkdir, writeFile } from "fs/promises";
 import { existsSync, statSync } from "fs";
+import { homedir } from "os";
 
 interface State {
   title: string;
@@ -84,7 +85,21 @@ export async function activate(context: vscode.ExtensionContext) {
   let listVarTabsInfo: OutputTable | undefined;
   let currentDictDir: string = "";
   const dictionaryProvider = new DictionaryProvider(context);
-  void syncClientsConfig(context.extensionPath);
+  void (async () => {
+    const mcpServerPath =
+      (await syncMcpServer(
+        context.extensionPath,
+        context.extension.packageJSON.version,
+      )) ||
+      path.join(
+        context.extensionPath,
+        "packages",
+        "mcp-server",
+        "dist",
+        "index.js",
+      );
+    await syncClientsConfig(mcpServerPath);
+  })();
   void syncContextCli(context.extensionPath, context.extension.packageJSON.version);
   registerRdDiagnostics(context);
   const dictionaryPrivDec = new DictionaryPrivDec(context);
@@ -720,6 +735,73 @@ export async function activate(context: vscode.ExtensionContext) {
   const openSettings = vscode.commands.registerCommand("f4data.openSettings", async () => {
     await vscode.commands.executeCommand("workbench.action.openSettings", "@ext:yves0003.f4data");
   });
+  // Shows the config snippet to register f4data's MCP server (the stable
+  // ~/.f4data/mcp-server.mjs path synced by syncMcpServer) in a client this
+  // extension doesn't configure automatically on its own (clientsSync.ts
+  // only knows about Continue and VS Code Copilot).
+  const configureMcp = vscode.commands.registerCommand(
+    "f4data.configureMcp",
+    async () => {
+      const serverPath = path.join(homedir(), ".f4data", "mcp-server.mjs");
+      const formats: {
+        label: string;
+        description: string;
+        language: string;
+        snippet: string;
+      }[] = [
+        {
+          label: vscode.l10n.t("JSON"),
+          description: vscode.l10n.t(
+            "Claude Desktop, Cursor, VS Code (settings.json), Continue (config.json)...",
+          ),
+          language: "json",
+          snippet: JSON.stringify(
+            { mcpServers: { f4data: { command: "node", args: [serverPath] } } },
+            null,
+            2,
+          ),
+        },
+        {
+          label: vscode.l10n.t("YAML"),
+          description: vscode.l10n.t("Continue (config.yaml)"),
+          language: "yaml",
+          snippet: `mcpServers:\n  - name: f4data\n    command: node\n    args:\n      - "${serverPath}"`,
+        },
+        {
+          label: vscode.l10n.t("Path only"),
+          description: serverPath,
+          language: "plaintext",
+          snippet: serverPath,
+        },
+      ];
+      const picked = await vscode.window.showQuickPick(
+        formats.map((format) => ({
+          label: format.label,
+          description: format.description,
+          format,
+        })),
+        {
+          placeHolder: vscode.l10n.t(
+            "Choose the config format for your MCP client",
+          ),
+        },
+      );
+      if (!picked) {
+        return;
+      }
+      await vscode.env.clipboard.writeText(picked.format.snippet);
+      const doc = await vscode.workspace.openTextDocument({
+        content: picked.format.snippet,
+        language: picked.format.language,
+      });
+      await vscode.window.showTextDocument(doc, { preview: false });
+      vscode.window.showInformationMessage(
+        vscode.l10n.t(
+          "Copied to clipboard — paste it into your MCP client's configuration.",
+        ),
+      );
+    },
+  );
   context.subscriptions.push(dicTabView);
   context.subscriptions.push(dicVarView);
   context.subscriptions.push(revealInSidebar);
@@ -754,6 +836,7 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(openMapFromExplorer);
   context.subscriptions.push(generateContext);
   context.subscriptions.push(openSettings);
+  context.subscriptions.push(configureMcp);
 
   vscode.window.registerTreeDataProvider("dic-list", dictionaryProvider);
   vscode.window.registerTreeDataProvider("dic-docs", docProvider);
