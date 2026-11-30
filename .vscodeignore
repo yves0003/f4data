@@ -27,3 +27,5 @@ packages/mcp-server/node_modules
 packages/mcp-server/src
 packages/mcp-server/tsconfig.json
 packages/mcp-server/package*.json
+packages/*.zip
+packages/*.vsix
