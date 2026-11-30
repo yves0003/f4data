@@ -1,4 +1,4 @@
-![f4data](https://img.shields.io/badge/f4data-0.8.7-blue)
+![f4data](https://img.shields.io/badge/f4data-0.8.8-blue)
 
 # f4data — Data Dictionary for VS Code
 
