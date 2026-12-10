@@ -14,6 +14,8 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { loadDictionaries, type LoadedDictionary } from "./dictionary.js";
 import { buildKnowledgeBaseMarkdown, relationshipLabel, unquoteName } from "./context.js";
+import { fuzzySuggest, phoneticSuggest } from "./fuzzySearch.js";
+import type { OutputTable, OutputVariable, EnumNodeElt, MemberNode } from "./parser/ast_to_data.js";
 
 // Same Tables/<NAME>.md and Variables/<TABLE>/<NAME>.md convention used by
 // buildKnowledgeBaseMarkdown (context.ts) and the sidebar's "Open/Create
@@ -429,9 +431,11 @@ async function main() {
 
         const q = a.query?.toLowerCase() ?? "";
         const matches: string[] = [];
+        const candidates: { table: OutputTable; variable: OutputVariable }[] = [];
 
         for (const t of dict.data.tables) {
           for (const v of t.variables) {
+            candidates.push({ table: t, variable: v });
             if (
               v.name.toLowerCase().includes(q) ||
               (v.type ?? "").toLowerCase().includes(q) ||
@@ -449,6 +453,33 @@ async function main() {
         }
 
         if (matches.length === 0) {
+          let suggestions = fuzzySuggest(a.query ?? "", candidates, [
+            "variable.name",
+            "variable.desc",
+          ]);
+          if (suggestions.length === 0) {
+            suggestions = phoneticSuggest(
+              a.query ?? "",
+              candidates,
+              (c) => c.variable.name,
+            );
+          }
+          if (suggestions.length > 0) {
+            const lines = suggestions.map(
+              (s) =>
+                `• **${s.table.name}.${s.variable.name}**${s.variable.desc ? ` — ${s.variable.desc}` : ""}`,
+            );
+            return {
+              content: [
+                {
+                  type: "text",
+                  text:
+                    `No exact match for '${a.query}' in '${dict.label}'. Did you mean:\n\n` +
+                    lines.join("\n"),
+                },
+              ],
+            };
+          }
           return {
             content: [
               {
@@ -575,8 +606,12 @@ async function main() {
 
         const q = a.query?.toLowerCase() ?? "";
         const matches: string[] = [];
+        const candidates: { mapping: EnumNodeElt; member: MemberNode }[] = [];
 
         for (const m of dict.data.mappings) {
+          for (const mb of m.members) {
+            candidates.push({ mapping: m, member: mb });
+          }
           const hitMembers = m.members.filter(
             (mb) =>
               mb.key.toLowerCase().includes(q) ||
@@ -596,6 +631,36 @@ async function main() {
         }
 
         if (matches.length === 0) {
+          let suggestions = fuzzySuggest(a.query ?? "", candidates, [
+            "member.key",
+            "member.description",
+          ]);
+          if (suggestions.length === 0) {
+            suggestions = phoneticSuggest(
+              a.query ?? "",
+              candidates,
+              (c) => c.member.key,
+            );
+          }
+          if (suggestions.length > 0) {
+            const lines = suggestions.map((s) => {
+              const prefix =
+                s.mapping.table && s.mapping.table !== "Global"
+                  ? `${s.mapping.table}.${s.mapping.name}`
+                  : s.mapping.name;
+              return `• **${prefix}** → \`${s.member.key}\` : ${s.member.description}`;
+            });
+            return {
+              content: [
+                {
+                  type: "text",
+                  text:
+                    `No exact match for '${a.query}' in '${dict.label}'. Did you mean:\n\n` +
+                    lines.join("\n"),
+                },
+              ],
+            };
+          }
           return {
             content: [
               {

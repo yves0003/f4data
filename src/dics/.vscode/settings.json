@@ -5,7 +5,7 @@
         "*.copilotmd": "vscode.markdown.preview.editor",
         "{git,gitlens,conflictResolution,vscode-local-history}:/**/*.tc.json": "default",
         "{git,gitlens,conflictResolution,vscode-local-history}:/**/*.{asl.json,asl.yaml,asl.yml}": "default",
-        "*.parquet": "duckdb.dataFileViewer",
+        "*.parquet": "f4dataprqt.dataFileViewer",
         "*.csv": "duckdb.dataFileViewer",
         "*.tsv": "duckdb.dataFileViewer",
         "*.xlsx": "duckdb.dataFileViewer"

@@ -29,3 +29,4 @@ packages/mcp-server/tsconfig.json
 packages/mcp-server/package*.json
 packages/*.zip
 packages/*.vsix
+**/*.parquet

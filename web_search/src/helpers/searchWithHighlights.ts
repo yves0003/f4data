@@ -1,8 +1,24 @@
+import Fuse from "fuse.js";
+
+// Consonant-skeleton key: strips vowels and collapses doubled consonants so
+// words that are spelled differently but sound the same (steerco/stirco)
+// collide on the same key, independent of edit distance.
+function phoneticKey(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z]/g, "")
+    .replace(/[aeiouy]/g, "")
+    .replace(/(.)\1+/g, "$1");
+}
+
 interface SearchMatch {
   path: string[]; // Path to the matched item (e.g., ['tableId', 'variables', 'varId'])
   field: string; // Which field matched (e.g., 'name', 'description')
   value: string; // The original value that matched
   highlighted: string; // Value with highlighting tags
+  fuzzy?: boolean; // true when this is an approximate (no exact substring) match
 }
 
 interface HighlightedSearchResults {
@@ -86,6 +102,7 @@ export function searchWithHighlights(
 ): HighlightedSearchResults {
   const lowerSearchTerm = searchTerm.toLowerCase().trim();
   const matches: SearchMatch[] = [];
+  const candidates: { path: string[]; field: string; value: string }[] = [];
 
   // Helper function to highlight matches in text
   if (lowerSearchTerm === "") {
@@ -95,7 +112,11 @@ export function searchWithHighlights(
   }
 
   const tryMatch = (value: string, path: string[], field: string) => {
-    if (!value || value.length < lowerSearchTerm.length) {
+    if (!value) {
+      return;
+    }
+    candidates.push({ path, field, value });
+    if (value.length < lowerSearchTerm.length) {
       return;
     }
     const lowerValue = value.toLowerCase();
@@ -142,6 +163,44 @@ export function searchWithHighlights(
           [`${member.key} / ${enumNode.name}`, "enum", "members", member.key],
           "description"
         );
+      }
+    }
+  }
+
+  // Fallback only when the exact/substring pass found nothing — never mixed
+  // into the exact results, so the UI can flag these distinctly.
+  if (matches.length === 0 && candidates.length > 0) {
+    const fuse = new Fuse(candidates, {
+      keys: ["value"],
+      threshold: 0.3,
+      ignoreLocation: true,
+    });
+    for (const hit of fuse.search(searchTerm, { limit: 20 })) {
+      matches.push({
+        path: hit.item.path,
+        field: hit.item.field,
+        value: hit.item.value,
+        highlighted: hit.item.value,
+        fuzzy: true,
+      });
+    }
+  }
+
+  // Third tier: edit-distance fuzzy still found nothing, try matching on
+  // sound rather than spelling (e.g. "steerco" vs "stirco").
+  if (matches.length === 0 && candidates.length > 0) {
+    const key = phoneticKey(searchTerm);
+    if (key) {
+      for (const candidate of candidates) {
+        if (phoneticKey(candidate.value) === key) {
+          matches.push({
+            path: candidate.path,
+            field: candidate.field,
+            value: candidate.value,
+            highlighted: candidate.value,
+            fuzzy: true,
+          });
+        }
       }
     }
   }

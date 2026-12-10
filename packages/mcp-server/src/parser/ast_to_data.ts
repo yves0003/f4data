@@ -28,7 +28,7 @@ type VariableNode = {
   value?: string;
 };
 
-type MemberNode = { key: string; description: string; note: string };
+export type MemberNode = { key: string; description: string; note: string };
 
 type ASTNodeType =
   | DefinitionNode

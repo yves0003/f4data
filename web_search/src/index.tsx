@@ -112,6 +112,14 @@ const ResDetail = styled.div`
   }
 `;
 
+const FuzzyBadge = styled.span`
+  margin-left: 0.4rem;
+  font-size: 10px;
+  opacity: 0.7;
+  font-style: italic;
+  white-space: nowrap;
+`;
+
 const ResDetail_info = styled.div<{ theme: { borderColor: string } }>`
   position: absolute;
   white-space: nowrap;
@@ -309,6 +317,11 @@ const App = () => {
                       <span
                         dangerouslySetInnerHTML={{ __html: val.highlighted }}
                       ></span>
+                      {val.fuzzy ? (
+                        <FuzzyBadge title="Correspondance approximative">
+                          ~ similaire
+                        </FuzzyBadge>
+                      ) : null}
                     </ResDetail>
                     <ResLocation>
                       <ResDetail_info

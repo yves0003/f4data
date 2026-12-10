@@ -60,6 +60,7 @@ enum atelierds.titre {
 running : statut when activate
 done : status after completion
 'failure error' : status when error occurs
+steerco: comité bancaire
 }
 
 enum libnames {
