@@ -401,6 +401,7 @@
     "pretest": "npm run compile && npm run lint",
     "lint": "eslint src",
     "test": "vscode-test",
+    "test:parser": "tsc -p ./ && node --test out/test/Parser.test.js",
     "start:webview": "cd web && npm run start",
     "build:webview": "cd web && npm run build",
     "build:websearch": "cd web_search && npm run build",

@@ -353,15 +353,118 @@ export class DocPanelDiag {
     @keyframes f4-spin {
       to { transform: rotate(360deg); }
     }
+
+    /* Custom find-in-doc, styled to match VS Code's own find widget
+       (editorWidget background/border/shadow, findMatch highlight colors)
+       since there is no API to get a match count out of enableFindWidget. */
+    #f4-search-toggle {
+      position: fixed;
+      top: 8px;
+      right: 8px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--vscode-icon-foreground, var(--vscode-editor-foreground));
+      cursor: pointer;
+    }
+    #f4-search-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
+    #f4-search-toggle.f4-search-hidden { display: none; }
+    #f4-search-bar {
+      position: fixed;
+      top: 8px;
+      right: 8px;
+      z-index: 21;
+      display: none;
+      align-items: center;
+      gap: 2px;
+      background: var(--vscode-editorWidget-background);
+      border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder));
+      border-radius: 4px;
+      box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+      padding: 3px;
+    }
+    #f4-search-bar.f4-search-open { display: flex; }
+    #f4-search-input {
+      width: 160px;
+      height: 22px;
+      box-sizing: border-box;
+      border: 1px solid var(--vscode-input-border, transparent);
+      border-radius: 2px;
+      background: var(--vscode-input-background);
+      color: var(--vscode-input-foreground);
+      padding: 0 6px;
+      font-size: 12px;
+      font-family: var(--vscode-font-family);
+    }
+    #f4-search-input:focus { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
+    #f4-search-count {
+      /* Fixed (not min-) width, sized for the longest string that can
+         appear ("No results"/"Aucun résultat"), and left-aligned — same
+         trick VS Code's own find widget uses so the bar doesn't change
+         width as you type and the match count toggles with "no results". */
+      width: 90px;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 11px;
+      color: var(--vscode-descriptionForeground);
+      margin-left: 6px;
+      padding: 0 2px;
+      white-space: nowrap;
+    }
+    .f4-search-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--vscode-icon-foreground, var(--vscode-editor-foreground));
+      cursor: pointer;
+    }
+    .f4-search-btn:disabled { opacity: 0.4; cursor: default; }
+    .f4-search-btn:not(:disabled):hover { background: var(--vscode-toolbar-hoverBackground); }
+    mark.f4-search-match {
+      background: var(--vscode-editor-findMatchHighlightBackground, #ffd33d66);
+      color: inherit;
+      border-radius: 2px;
+    }
+    mark.f4-search-match-active {
+      background: var(--vscode-editor-findMatchBackground, #ff9632);
+      outline: 1px solid var(--vscode-editor-findMatchBorder, transparent);
+    }
   </style>
 </head>
 <body>
+  <button id="f4-search-toggle" type="button" title="${l10n.t("Find in document")} (Ctrl+F)">${ICONS.search}</button>
+  <div id="f4-search-bar">
+    <input id="f4-search-input" type="text" placeholder="${l10n.t("Find")}" autocomplete="off" />
+    <span id="f4-search-count"></span>
+    <button id="f4-search-prev" type="button" class="f4-search-btn" title="${l10n.t("Previous match")}">${ICONS.chevronUp}</button>
+    <button id="f4-search-next" type="button" class="f4-search-btn" title="${l10n.t("Next match")}">${ICONS.chevronDown}</button>
+    <button id="f4-search-close" type="button" class="f4-search-btn" title="${l10n.t("Close")}">${ICONS.close}</button>
+  </div>
   <div id="f4-content">${bodyHtml}</div>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
     const F4_ICONS = ${JSON.stringify(ICONS)};
     const F4_COPY_LABELS = { idle: "Copier", loading: "Copie...", success: "Copié", error: "Échec" };
     const F4_COPY_ICON_FOR_STATE = { idle: "copy", loading: "sync", success: "checkAll", error: "close" };
+    // Baked in at render time (extension host) so they follow the user's VS
+    // Code display language; "{0}"/"{1}" are substituted at runtime below
+    // since the actual match numbers only exist in the browser-side script.
+    const F4_NO_RESULTS_TEXT = "${l10n.t("No results")}";
+    const F4_COUNT_FORMAT = "${l10n.t("{0} of {1}")}";
     const f4PendingCopies = new Map();
     let f4CopyReqId = 0;
 
@@ -376,6 +479,7 @@ export class DocPanelDiag {
     window.addEventListener("message", (event) => {
       if (event.data?.type === "refresh") {
         document.getElementById("f4-content").innerHTML = event.data.html;
+        f4RerunSearch();
         return;
       }
       if (event.data?.type === "copyResult") {
@@ -389,6 +493,150 @@ export class DocPanelDiag {
         }, remaining);
       }
     });
+    // Custom find-in-doc: no API exposes a match count from VS Code's own
+    // webview find widget, so this walks #f4-content's text nodes itself,
+    // wraps hits in <mark>, and tracks/scrolls to the active one.
+    (function () {
+      const toggleBtn = document.getElementById("f4-search-toggle");
+      const bar = document.getElementById("f4-search-bar");
+      const input = document.getElementById("f4-search-input");
+      const countEl = document.getElementById("f4-search-count");
+      const prevBtn = document.getElementById("f4-search-prev");
+      const nextBtn = document.getElementById("f4-search-next");
+      const closeBtn = document.getElementById("f4-search-close");
+      let matches = [];
+      let activeIndex = -1;
+
+      function clearHighlights() {
+        const content = document.getElementById("f4-content");
+        content.querySelectorAll("mark.f4-search-match").forEach((mark) => {
+          const parent = mark.parentNode;
+          if (!parent) return;
+          parent.replaceChild(document.createTextNode(mark.textContent), mark);
+          parent.normalize();
+        });
+        matches = [];
+        activeIndex = -1;
+      }
+
+      function runSearch(query) {
+        clearHighlights();
+        if (!query) {
+          updateCount();
+          return;
+        }
+        const content = document.getElementById("f4-content");
+        const lowerQuery = query.toLowerCase();
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT, {
+          acceptNode: (node) => {
+            const tag = node.parentElement && node.parentElement.tagName;
+            return tag === "SCRIPT" || tag === "STYLE"
+              ? NodeFilter.FILTER_REJECT
+              : NodeFilter.FILTER_ACCEPT;
+          },
+        });
+        const textNodes = [];
+        let n;
+        while ((n = walker.nextNode())) textNodes.push(n);
+        for (const node of textNodes) {
+          const text = node.nodeValue;
+          const lowerText = text.toLowerCase();
+          if (!lowerText.includes(lowerQuery)) continue;
+          const frag = document.createDocumentFragment();
+          let i = 0;
+          while (i < text.length) {
+            const idx = lowerText.indexOf(lowerQuery, i);
+            if (idx === -1) {
+              frag.appendChild(document.createTextNode(text.slice(i)));
+              break;
+            }
+            if (idx > i) frag.appendChild(document.createTextNode(text.slice(i, idx)));
+            const mark = document.createElement("mark");
+            mark.className = "f4-search-match";
+            mark.textContent = text.slice(idx, idx + query.length);
+            frag.appendChild(mark);
+            matches.push(mark);
+            i = idx + query.length;
+          }
+          node.parentNode.replaceChild(frag, node);
+        }
+        activeIndex = matches.length ? 0 : -1;
+        setActive(activeIndex);
+      }
+
+      function setActive(index) {
+        matches.forEach((m) => m.classList.remove("f4-search-match-active"));
+        if (index >= 0 && matches[index]) {
+          matches[index].classList.add("f4-search-match-active");
+          matches[index].scrollIntoView({ block: "nearest", behavior: "smooth" });
+        }
+        updateCount();
+      }
+
+      function updateCount() {
+        if (!input.value) {
+          countEl.textContent = "";
+        } else {
+          countEl.textContent = matches.length
+            ? F4_COUNT_FORMAT.replace("{0}", String(activeIndex + 1)).replace("{1}", String(matches.length))
+            : F4_NO_RESULTS_TEXT;
+        }
+        prevBtn.disabled = nextBtn.disabled = matches.length === 0;
+      }
+
+      function goTo(delta) {
+        if (!matches.length) return;
+        activeIndex = (activeIndex + delta + matches.length) % matches.length;
+        setActive(activeIndex);
+      }
+
+      function openSearch() {
+        toggleBtn.classList.add("f4-search-hidden");
+        bar.classList.add("f4-search-open");
+        input.focus();
+        input.select();
+      }
+
+      function closeSearch() {
+        bar.classList.remove("f4-search-open");
+        toggleBtn.classList.remove("f4-search-hidden");
+        clearHighlights();
+        input.value = "";
+        countEl.textContent = "";
+      }
+
+      toggleBtn.addEventListener("click", openSearch);
+      closeBtn.addEventListener("click", closeSearch);
+      input.addEventListener("input", () => runSearch(input.value));
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          goTo(event.shiftKey ? -1 : 1);
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          closeSearch();
+        }
+      });
+      nextBtn.addEventListener("click", () => goTo(1));
+      prevBtn.addEventListener("click", () => goTo(-1));
+      document.addEventListener("keydown", (event) => {
+        const isFindShortcut =
+          (event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f";
+        if (isFindShortcut) {
+          event.preventDefault();
+          openSearch();
+        }
+      });
+
+      // Exposed so the "refresh" message handler (doc saved while the find
+      // bar is open) can reapply the same query against the new content.
+      window.f4RerunSearch = () => {
+        if (bar.classList.contains("f4-search-open") && input.value) {
+          runSearch(input.value);
+        }
+      };
+    })();
+
     document.addEventListener("click", (event) => {
       const commandLink = event.target.closest("a[href^='command:']");
       if (commandLink) {

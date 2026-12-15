@@ -73,5 +73,12 @@
   "Continue (config.yaml)": "Continue (config.yaml)",
   "Path only": "Chemin uniquement",
   "Choose the config format for your MCP client": "Choisissez le format de configuration pour votre client MCP",
-  "Copied to clipboard — paste it into your MCP client's configuration.": "Copié dans le presse-papier — collez-le dans la configuration de votre client MCP."
+  "Copied to clipboard — paste it into your MCP client's configuration.": "Copié dans le presse-papier — collez-le dans la configuration de votre client MCP.",
+  "Find in document": "Rechercher dans le document",
+  "Find": "Rechercher",
+  "Previous match": "Résultat précédent",
+  "Next match": "Résultat suivant",
+  "Close": "Fermer",
+  "No results": "Aucun résultat",
+  "{0} of {1}": "{0} sur {1}"
 }

@@ -7,4 +7,7 @@ export const ICONS = {
   sync: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>`,
   checkAll: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 13l4 4L12 8"></path><path d="M9 13l4 4L22 8"></path></svg>`,
   close: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
+  search: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>`,
+  chevronUp: `<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 5l5 5-1.06 1.06L8 7.12l-3.94 3.94L3 10z"></path></svg>`,
+  chevronDown: `<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor"><path d="M8 11L3 6l1.06-1.06L8 8.88l3.94-3.94L13 6z"></path></svg>`,
 };
