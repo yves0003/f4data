@@ -18,6 +18,7 @@ import {
   PageBreak,
   PageNumber,
   LevelFormat,
+  LineRuleType,
   BorderStyle,
   WidthType,
   type FileChild,
@@ -341,7 +342,9 @@ function convertCodeBlock(token: any): Paragraph[] {
     new Paragraph({
       children,
       shading: { fill: "F2F2F2" },
-      spacing: { before: 120, after: 120 },
+      // Overrides the document's 1.15 default: code reads better single-
+      // spaced, and Word itself defaults to single spacing for code.
+      spacing: { before: 120, after: 120, line: 240, lineRule: LineRuleType.AUTO },
     }),
   ];
 }
@@ -352,6 +355,10 @@ function convertInline(children: any[], ctx: Ctx, forceBold = false): any[] {
   let italics = false;
   let linkRuns: any[] | null = null;
   let linkHref = "";
+  // Word colors/underlines a hyperlink's text via its built-in "Hyperlink"
+  // character style — ExternalHyperlink alone makes the text clickable but
+  // leaves it looking like plain text otherwise.
+  let insideHttpLink = false;
 
   const flushLink = () => {
     if (linkRuns) {
@@ -363,6 +370,7 @@ function convertInline(children: any[], ctx: Ctx, forceBold = false): any[] {
     }
     linkRuns = null;
     linkHref = "";
+    insideHttpLink = false;
   };
   const push = (run: any) => {
     if (linkRuns) {
@@ -376,7 +384,7 @@ function convertInline(children: any[], ctx: Ctx, forceBold = false): any[] {
     switch (c.type) {
       case "text":
         if (c.content) {
-          push(new TextRun({ text: c.content, bold, italics }));
+          push(new TextRun({ text: c.content, bold, italics, style: insideHttpLink ? "Hyperlink" : undefined }));
         }
         break;
       case "strong_open":
@@ -397,6 +405,7 @@ function convertInline(children: any[], ctx: Ctx, forceBold = false): any[] {
       case "link_open":
         flushLink();
         linkHref = c.attrGet ? c.attrGet("href") ?? "" : "";
+        insideHttpLink = /^(https?:|mailto:)/i.test(linkHref);
         linkRuns = [];
         break;
       case "link_close":
@@ -500,7 +509,21 @@ function convertTable(tokens: any[], ctx: Ctx, caption?: string): DocxNode[] {
     captionChildren.push(new TextRun({ text: ` : ${caption}`, italics: true, size: 18 }));
   }
   const captionParagraph = new Paragraph({ children: captionChildren });
-  const table = new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } });
+  // A bare Table has no visible borders at all — Word's own default for a
+  // new table ("Table Grid") is a thin single-line border on every edge.
+  const TABLE_GRID_BORDER = { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" };
+  const table = new Table({
+    rows,
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: {
+      top: TABLE_GRID_BORDER,
+      bottom: TABLE_GRID_BORDER,
+      left: TABLE_GRID_BORDER,
+      right: TABLE_GRID_BORDER,
+      insideHorizontal: TABLE_GRID_BORDER,
+      insideVertical: TABLE_GRID_BORDER,
+    },
+  });
   return [captionParagraph, table];
 }
 
@@ -753,6 +776,54 @@ export async function buildWordDocument(
     children: bodyChildren,
   });
 
-  const doc = new Document({ sections });
+  // Spacing above/below every heading level, so a title doesn't sit flush
+  // against the paragraph text right before or after it.
+  const HEADING_SPACING = { before: 240, after: 120 };
+  // Default for every other paragraph (style "Normal"), so regular
+  // paragraphs get a gap between them too, not just around headings.
+  // line: 276 + lineRule "auto" is Word's own default line spacing (1.15).
+  const PARAGRAPH_SPACING = { after: 120, line: 276, lineRule: LineRuleType.AUTO };
+  // docx's "size" is in half-points (22 = 11pt), not a "11pt" string — that
+  // string form writes an invalid w:sz value Word doesn't reliably read.
+  const doc = new Document({
+    sections,
+    styles: {
+      default: {
+        document: {
+          run: { font: "Calibri", size: 22 }, // 11pt
+          paragraph: { spacing: PARAGRAPH_SPACING, alignment: AlignmentType.LEFT, keepLines: true },
+        },
+        title: {
+          run: { font: "Calibri", size: 56, bold: true }, // 28pt, matching the heading cascade
+          paragraph: { keepNext: true },
+        },
+        heading1: {
+          run: { font: "Calibri", size: 32, bold: true }, // 16pt
+          paragraph: { spacing: HEADING_SPACING, keepNext: true },
+        },
+        heading2: {
+          run: { font: "Calibri", size: 28, bold: true }, // 14pt
+          paragraph: { spacing: HEADING_SPACING, keepNext: true },
+        },
+        heading3: {
+          run: { font: "Calibri", size: 24, bold: true }, // 12pt
+          paragraph: { spacing: HEADING_SPACING, keepNext: true },
+        },
+        heading4: {
+          run: { font: "Calibri", size: 22, bold: true }, // 11pt
+          paragraph: { spacing: HEADING_SPACING, keepNext: true },
+        },
+        heading5: {
+          run: { font: "Calibri", size: 22, italics: true }, // 11pt
+          paragraph: { spacing: HEADING_SPACING, keepNext: true },
+        },
+        heading6: {
+          run: { font: "Calibri", size: 20, italics: true }, // 10pt
+          paragraph: { spacing: HEADING_SPACING, keepNext: true },
+        },
+        listParagraph: { paragraph: { contextualSpacing: true } },
+      },
+    },
+  });
   return Packer.toBuffer(doc);
 }

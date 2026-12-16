@@ -8,3 +8,4 @@ notes.txt
 issues.txt
 package-lock.json
 *.parquet
+*.docx
