@@ -80,5 +80,16 @@
   "Next match": "Résultat suivant",
   "Close": "Fermer",
   "No results": "Aucun résultat",
-  "{0} of {1}": "{0} sur {1}"
+  "{0} of {1}": "{0} sur {1}",
+  "Export": "Exporter",
+  "Generating Word document": "Génération du document Word",
+  "Reveal in explorer": "Révéler dans l'explorateur",
+  "Word export failed: {0}": "Échec de l'export Word : {0}",
+  "Export to Word": "Exporter en Word",
+  "Table of Contents": "Table des matières",
+  "List of Tables": "Liste des tableaux",
+  "List of Figures": "Liste des figures",
+  "Table": "Tableau",
+  "Figure": "Figure",
+  "[Image unavailable: {0}]": "[Image indisponible : {0}]"
 }

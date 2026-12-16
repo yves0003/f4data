@@ -67,16 +67,6 @@ const highlightMatch = (text: string, searchTerm: string): string => {
   // Highlight matches within window
   let result = "";
   let i = 0;
-  console.log(
-    result,
-    searchLen,
-    windowTextLower,
-    i,
-    windowText,
-    windowStart,
-    windowEnd,
-    matchIndex
-  );
 
   while (i < windowText.length) {
     const chunk = windowTextLower.slice(i, i + searchLen);
@@ -87,7 +77,6 @@ const highlightMatch = (text: string, searchTerm: string): string => {
       result += windowText[i];
       i++;
     }
-    console.log(result, searchLen, windowTextLower, i, windowText);
   }
 
   const prefix = windowStart > 0 ? "…" : "";

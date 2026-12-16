@@ -69,6 +69,34 @@ export class DocPanelDiag {
       return md;
     })(),
   );
+  private static _katexCssCache: string | undefined;
+  private static readonly FONT_MIME_TYPES: Record<string, string> = {
+    ".woff2": "font/woff2",
+    ".woff": "font/woff",
+    ".ttf": "font/ttf",
+  };
+
+  // Linking katex.min.css as an external <link> and rewriting its internal
+  // url(fonts/...) references to asWebviewUri equivalents still left
+  // formulas rendering with overlapping glyphs — VS Code's webview resource
+  // scheme didn't actually resolve them. Inlining each font directly as a
+  // base64 data: URI sidesteps webview resource serving entirely, so there
+  // is nothing left to fail to resolve. Computed once and cached: the fonts
+  // never change at runtime, and this no longer depends on a specific
+  // webview's own asWebviewUri (data: URIs aren't webview-scoped).
+  private static _getKatexCss(): string {
+    if (DocPanelDiag._katexCssCache === undefined) {
+      DocPanelDiag._katexCssCache = readFileSync(
+        path.join(KATEX_DIST_DIR, "katex.min.css"),
+        "utf-8",
+      ).replace(/url\((['"]?)fonts\/([^'")]+)\1\)/g, (_match, _quote, fontFile) => {
+        const mime = DocPanelDiag.FONT_MIME_TYPES[path.extname(fontFile)] ?? "application/octet-stream";
+        const data = readFileSync(path.join(KATEX_DIST_DIR, "fonts", fontFile)).toString("base64");
+        return `url(data:${mime};base64,${data})`;
+      });
+    }
+    return DocPanelDiag._katexCssCache;
+  }
 
   private constructor(panel: WebviewPanel, docKey: string) {
     this._panel = panel;
@@ -210,15 +238,12 @@ export class DocPanelDiag {
   private _getHtml(bodyHtml: string): string {
     const nonce = getNonce();
     const webview = this._panel.webview;
-    const katexCssUri = webview.asWebviewUri(
-      Uri.file(path.join(KATEX_DIST_DIR, "katex.min.css")),
-    );
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}' ${webview.cspSource}; font-src ${webview.cspSource}; img-src ${webview.cspSource} https: data:; script-src 'nonce-${nonce}';" />
-  <link rel="stylesheet" href="${katexCssUri}" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}' ${webview.cspSource}; style-src-attr 'unsafe-inline'; font-src data:; img-src ${webview.cspSource} https: data:; script-src 'nonce-${nonce}';" />
+  <style nonce="${nonce}">${DocPanelDiag._getKatexCss()}</style>
   <style nonce="${nonce}">
     body {
       font-family: var(--vscode-font-family);
@@ -376,6 +401,25 @@ export class DocPanelDiag {
     }
     #f4-search-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
     #f4-search-toggle.f4-search-hidden { display: none; }
+    #f4-word-export-toggle {
+      position: fixed;
+      top: 8px;
+      right: 36px;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: var(--vscode-icon-foreground, var(--vscode-editor-foreground));
+      cursor: pointer;
+    }
+    #f4-word-export-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
+    #f4-word-export-toggle[data-state="loading"] svg { animation: f4-spin 0.6s linear infinite; }
     #f4-search-bar {
       position: fixed;
       top: 8px;
@@ -447,6 +491,7 @@ export class DocPanelDiag {
 </head>
 <body>
   <button id="f4-search-toggle" type="button" title="${l10n.t("Find in document")} (Ctrl+F)">${ICONS.search}</button>
+  <button id="f4-word-export-toggle" type="button" title="${l10n.t("Export to Word")}">${ICONS.wordExport}</button>
   <div id="f4-search-bar">
     <input id="f4-search-input" type="text" placeholder="${l10n.t("Find")}" autocomplete="off" />
     <span id="f4-search-count"></span>
@@ -480,6 +525,10 @@ export class DocPanelDiag {
       if (event.data?.type === "refresh") {
         document.getElementById("f4-content").innerHTML = event.data.html;
         f4RerunSearch();
+        return;
+      }
+      if (event.data?.type === "wordExportDone") {
+        document.getElementById("f4-word-export-toggle").removeAttribute("data-state");
         return;
       }
       if (event.data?.type === "copyResult") {
@@ -637,6 +686,13 @@ export class DocPanelDiag {
       };
     })();
 
+    document.getElementById("f4-word-export-toggle").addEventListener("click", (event) => {
+      const btn = event.currentTarget;
+      if (btn.dataset.state === "loading") return;
+      btn.dataset.state = "loading";
+      vscode.postMessage({ type: "exportWord" });
+    });
+
     document.addEventListener("click", (event) => {
       const commandLink = event.target.closest("a[href^='command:']");
       if (commandLink) {
@@ -729,6 +785,10 @@ export class DocPanelDiag {
           Promise.resolve(env.clipboard.writeText(message.text))
             .then(() => webview.postMessage({ type: "copyResult", id: message.id, success: true }))
             .catch(() => webview.postMessage({ type: "copyResult", id: message.id, success: false }));
+        } else if (message.type === "exportWord") {
+          Promise.resolve(
+            commands.executeCommand("f4data.exportDocToWord", this._docKey, this._currentDictionary || ""),
+          ).finally(() => webview.postMessage({ type: "wordExportDone" }));
         }
       },
       null,

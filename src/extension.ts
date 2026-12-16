@@ -33,6 +33,7 @@ import { syncClientsConfig } from "./helpers/clientsSync";
 import { syncContextCli, syncMcpServer } from "./helpers/contextCliSync";
 import { registerRdDiagnostics } from "./helpers/rdDiagnostics";
 import { exportToExcel } from "./commands/exportToExcel";
+import { exportDocToWord } from "./commands/exportDocToWord";
 import { DictionaryPrivDec } from "./providers/dictionaryPrivDec";
 import { VariableDocDec } from "./providers/variableDocDec";
 import { DocPanelDiag } from "./panels/docPanel";
@@ -167,6 +168,12 @@ export async function activate(context: vscode.ExtensionContext) {
     "f4data.exportAllToExcel",
     async () => {
       await exportToExcel(context);
+    },
+  );
+  const commandExportDocToWord = vscode.commands.registerCommand(
+    "f4data.exportDocToWord",
+    async (docPath: string, dictionaryName: string) => {
+      await exportDocToWord(docPath, dictionaryName);
     },
   );
   const commandAddDictionaries = vscode.commands.registerCommand(
@@ -827,6 +834,7 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(createVarDoc);
   context.subscriptions.push(commandExportToExcel);
   context.subscriptions.push(commandExportAllToExcel);
+  context.subscriptions.push(commandExportDocToWord);
   context.subscriptions.push(deactivateCopy);
   context.subscriptions.push(activateCopy);
   context.subscriptions.push(completionItemProvider(context));

@@ -7,7 +7,7 @@
     "type": "git",
     "url": "https://github.com/yves0003/f4data.git"
   },
-  "version": "0.8.9",
+  "version": "0.9.0",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -30,7 +30,7 @@
     {
       "href": "https://yveszendja.com",
       "description": "badge version",
-      "url": "https://img.shields.io/badge/f4data-0.8.9-blue"
+      "url": "https://img.shields.io/badge/f4data-0.9.0-blue"
     }
   ],
   "activationEvents": [
@@ -78,6 +78,37 @@
             "type": "string"
           },
           "description": "%config.snippets.description%"
+        },
+        "f4data.docx.includeCoverPage": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.docx.includeCoverPage.description%"
+        },
+        "f4data.docx.includeTableOfContents": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.docx.includeTableOfContents.description%"
+        },
+        "f4data.docx.includeListOfTables": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.docx.includeListOfTables.description%"
+        },
+        "f4data.docx.includeListOfFigures": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.docx.includeListOfFigures.description%"
+        },
+        "f4data.docx.exportLanguage": {
+          "type": "string",
+          "enum": ["auto", "en", "fr"],
+          "enumDescriptions": [
+            "%config.docx.exportLanguage.enum.auto%",
+            "%config.docx.exportLanguage.enum.en%",
+            "%config.docx.exportLanguage.enum.fr%"
+          ],
+          "default": "auto",
+          "description": "%config.docx.exportLanguage.description%"
         }
       }
     },
@@ -427,7 +458,9 @@
   },
   "dependencies": {
     "@vscode/markdown-it-katex": "^1.1.2",
+    "docx": "^9.17.0",
     "github-slugger": "^2.0.0",
+    "image-size": "^2.3.0",
     "katex": "^0.16.47",
     "lodash": "^4.17.21",
     "markdown-it": "^14.1.0",
