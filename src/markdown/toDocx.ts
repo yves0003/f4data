@@ -783,6 +783,9 @@ export async function buildWordDocument(
   // paragraphs get a gap between them too, not just around headings.
   // line: 276 + lineRule "auto" is Word's own default line spacing (1.15).
   const PARAGRAPH_SPACING = { after: 120, line: 276, lineRule: LineRuleType.AUTO };
+  // The classic Word "Office" theme's Heading 1-6/Title color (Accent 1,
+  // darker 25%), rather than plain black.
+  const HEADING_BLUE = "2E74B5";
   // docx's "size" is in half-points (22 = 11pt), not a "11pt" string — that
   // string form writes an invalid w:sz value Word doesn't reliably read.
   const doc = new Document({
@@ -794,31 +797,31 @@ export async function buildWordDocument(
           paragraph: { spacing: PARAGRAPH_SPACING, alignment: AlignmentType.LEFT, keepLines: true },
         },
         title: {
-          run: { font: "Calibri", size: 56, bold: true }, // 28pt, matching the heading cascade
+          run: { font: "Calibri", size: 56, bold: true, color: HEADING_BLUE }, // 28pt, matching the heading cascade
           paragraph: { keepNext: true },
         },
         heading1: {
-          run: { font: "Calibri", size: 32, bold: true }, // 16pt
+          run: { font: "Calibri", size: 32, bold: true, color: HEADING_BLUE }, // 16pt
           paragraph: { spacing: HEADING_SPACING, keepNext: true },
         },
         heading2: {
-          run: { font: "Calibri", size: 28, bold: true }, // 14pt
+          run: { font: "Calibri", size: 28, bold: true, color: HEADING_BLUE }, // 14pt
           paragraph: { spacing: HEADING_SPACING, keepNext: true },
         },
         heading3: {
-          run: { font: "Calibri", size: 24, bold: true }, // 12pt
+          run: { font: "Calibri", size: 24, bold: true, color: HEADING_BLUE }, // 12pt
           paragraph: { spacing: HEADING_SPACING, keepNext: true },
         },
         heading4: {
-          run: { font: "Calibri", size: 22, bold: true }, // 11pt
+          run: { font: "Calibri", size: 22, bold: true, color: HEADING_BLUE }, // 11pt
           paragraph: { spacing: HEADING_SPACING, keepNext: true },
         },
         heading5: {
-          run: { font: "Calibri", size: 22, italics: true }, // 11pt
+          run: { font: "Calibri", size: 22, italics: true, color: HEADING_BLUE }, // 11pt
           paragraph: { spacing: HEADING_SPACING, keepNext: true },
         },
         heading6: {
-          run: { font: "Calibri", size: 20, italics: true }, // 10pt
+          run: { font: "Calibri", size: 20, italics: true, color: HEADING_BLUE }, // 10pt
           paragraph: { spacing: HEADING_SPACING, keepNext: true },
         },
         listParagraph: { paragraph: { contextualSpacing: true } },
