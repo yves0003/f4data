@@ -21,6 +21,7 @@ export async function exportDocToWord(docPath: string, dictionaryName: string) {
     includeListOfTables: config.get<boolean>("docx.includeListOfTables", true),
     includeListOfFigures: config.get<boolean>("docx.includeListOfFigures", true),
     exportLanguage: config.get<ExportLanguage>("docx.exportLanguage", "auto"),
+    templatePath: config.get<string>("docx.templatePath", "").trim() || undefined,
   };
 
   let error: unknown;

@@ -5,6 +5,8 @@ import * as readline from "readline/promises";
 import { EnumNode, OutputTable } from "./ast_to_data";
 import { getAllGlobalState } from "./getAllGlobalKeys";
 import * as vscode from "vscode";
+import { getNonce } from "../utilities/getNonce";
+import { ICONS } from "../markdown/icons";
 
 interface FileInfo {
   directory: string;
@@ -299,6 +301,21 @@ export class AddInfoTitleView<T> {
   };
 }
 
+function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const MAPPING_COLUMN_LABELS: Record<string, () => string> = {
+  key: () => vscode.l10n.t("Key"),
+  description: () => vscode.l10n.t("Description"),
+  note: () => vscode.l10n.t("Note"),
+};
+
 export function getHtmlForWeb(
   csvData: EnumNode["allEnum"][0]["members"],
   title?: string
@@ -306,31 +323,37 @@ export function getHtmlForWeb(
   if (csvData.length === 0) {
     return `<p>${vscode.l10n.t("No data to display. Click on a variable with a map.")}</p>`;
   }
-  let tableRows = csvData
+  const fields = Object.keys(csvData[0]);
+  const tableRows = csvData
     .map((row) => {
-      const cells = Object.values(row)
-        .map((value) => `<td>${value}</td>`)
+      const cells = fields
+        .map((field) => {
+          const escaped = escapeHtml((row as Record<string, unknown>)[field]);
+          const monospace = field === "key" ? ' class="f4-key-cell"' : "";
+          return `<td${monospace} data-original="${escaped}">${escaped}</td>`;
+        })
         .join("");
       return `<tr>${cells}</tr>`;
     })
     .join("");
 
-  const headers = Object.keys(csvData[0])
-    .map((header) => `<th>${header}</th>`)
+  const headers = fields
+    .map((field, idx) => {
+      const label = escapeHtml((MAPPING_COLUMN_LABELS[field] ?? (() => field))());
+      return `<th data-col="${idx}"><div class="f4-th-inner"><span>${label}</span><span class="f4-sort-icons"><span class="f4-sort-icon" data-dir="asc">${ICONS.chevronUp}</span><span class="f4-sort-icon" data-dir="desc">${ICONS.chevronDown}</span></span></div></th>`;
+    })
     .join("");
 
+  const nonce = getNonce();
   return `
   <!DOCTYPE html>
   <html lang="en">
   <head>
       <meta charset="UTF-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <style>
-          table {
-              width: 100%;
-              border-collapse: collapse;
-              background-color: var(--vscode-editor-background);
-          }
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';" />
+      <style nonce="${nonce}">
+          body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size); }
           input[type="text"] {
               width: calc(100% - 20px);
               margin-right: 20px;
@@ -343,28 +366,78 @@ export function getHtmlForWeb(
               border: 1px solid var(--vscode-input-border);
               border-radius: 3px;
           }
+          .f4-no-results {
+              display: none;
+              color: var(--vscode-descriptionForeground);
+              padding: 8px 0;
+          }
+          .table-container {
+              max-height: calc(100vh - 90px);
+              overflow-y: auto;
+          }
+          table {
+              width: 100%;
+              border-collapse: collapse;
+              background-color: var(--vscode-editor-background);
+          }
           th, td {
-              padding: 8px;
+              padding: 6px 10px;
               text-align: left;
-              border: 1px solid var(--vscode-editor-foreground);
+              border: 1px solid var(--vscode-panel-border);
+              word-break: break-word;
           }
           th {
+              position: sticky;
+              top: 0;
               background-color: var(--vscode-editorHoverWidget-background);
               font-weight: bold;
+              cursor: pointer;
+              user-select: none;
+              white-space: nowrap;
           }
-          tr:nth-child(even) {
-              background-color: var(--vscode-editorWidget-border);
+          th:hover { background-color: var(--vscode-list-hoverBackground); }
+          .f4-th-inner {
+              display: flex;
+              align-items: center;
+              justify-content: space-between;
+              gap: 8px;
           }
-          tr:hover {
+          .f4-sort-icons {
+              display: flex;
+              flex-direction: column;
+              gap: 1px;
+              line-height: 0;
+          }
+          .f4-sort-icon {
+              display: flex;
+              color: var(--vscode-descriptionForeground);
+              opacity: 0.5;
+          }
+          .f4-sort-icon.active {
+              color: var(--vscode-focusBorder, var(--vscode-textLink-foreground));
+              opacity: 1;
+          }
+          tr:nth-child(even) td {
+              background-color: var(--vscode-editorWidget-background, transparent);
+          }
+          tr:hover td {
               background-color: var(--vscode-list-hoverBackground);
+          }
+          .f4-key-cell { font-family: var(--vscode-editor-font-family, monospace); }
+          mark {
+              background: var(--vscode-editor-findMatchHighlightBackground, #ffd33d66);
+              color: inherit;
+              border-radius: 2px;
           }
       </style>
   </head>
   <body>
   ${
-    title && `<h3 style="color: var(--vscode-editor-foreground);">${title}</h3>`
+    title && `<h3 style="color: var(--vscode-editor-foreground);">${escapeHtml(title)}</h3>`
   }
-      <input type="text" id="filterInput" placeholder="Filter Mapping..." onkeyup="filterTable()" autofocus>
+      <input type="text" id="filterInput" placeholder="${vscode.l10n.t("Filter mapping...")}" autofocus>
+      <p id="noResults" class="f4-no-results">${vscode.l10n.t("No results")}</p>
+      <div class="table-container">
       <table id="csvTable">
           <thead>
               <tr>${headers}</tr>
@@ -373,29 +446,63 @@ export function getHtmlForWeb(
               ${tableRows}
           </tbody>
       </table>
-    <script>
-      function filterTable() {
-          const input = document.getElementById('filterInput');
-          const filter = input.value.toLowerCase();
-          const table = document.getElementById('csvTable');
-          const rows = table.getElementsByTagName('tr');
+      </div>
+    <script nonce="${nonce}">
+      const table = document.getElementById('csvTable');
+      const tbody = table.querySelector('tbody');
+      const input = document.getElementById('filterInput');
+      const noResults = document.getElementById('noResults');
+      let filterTimer;
 
-          for (let i = 1; i < rows.length; i++) {
-              const cells = rows[i].getElementsByTagName('td');
-              let match = false;
-              for (let j = 0; j < cells.length; j++) {
-                  if (cells[j]) {
-                      const cellValue = cells[j].textContent || cells[j].innerText;
-                      if (cellValue.toLowerCase().indexOf(filter) > -1) {
-                          match = true;
-                          break;
-                      }
-                  }
-              }
-              rows[i].style.display = match ? '' : 'none';
+      function applyFilter() {
+        const filter = input.value.trim().toLowerCase();
+        let anyVisible = false;
+        for (const row of tbody.rows) {
+          let rowMatches = !filter;
+          for (const cell of row.cells) {
+            const original = cell.dataset.original || '';
+            const lower = original.toLowerCase();
+            const idx = filter ? lower.indexOf(filter) : -1;
+            if (filter && idx > -1) {
+              rowMatches = true;
+              cell.innerHTML = original.slice(0, idx) +
+                '<mark>' + original.slice(idx, idx + filter.length) + '</mark>' +
+                original.slice(idx + filter.length);
+            } else {
+              cell.innerHTML = original;
+            }
           }
+          row.style.display = rowMatches ? '' : 'none';
+          if (rowMatches) anyVisible = true;
+        }
+        noResults.style.display = (filter && !anyVisible) ? '' : 'none';
       }
-  </script>
+
+      input.addEventListener('input', () => {
+        clearTimeout(filterTimer);
+        filterTimer = setTimeout(applyFilter, 150);
+      });
+
+      let sortCol = -1;
+      let sortAsc = true;
+      for (const th of table.querySelectorAll('th')) {
+        th.addEventListener('click', () => {
+          const col = Number(th.dataset.col);
+          sortAsc = sortCol === col ? !sortAsc : true;
+          sortCol = col;
+          const rows = Array.from(tbody.rows);
+          rows.sort((a, b) => {
+            const av = (a.cells[col].dataset.original || '').toLowerCase();
+            const bv = (b.cells[col].dataset.original || '').toLowerCase();
+            return av < bv ? -1 : av > bv ? 1 : 0;
+          });
+          if (!sortAsc) rows.reverse();
+          for (const row of rows) tbody.appendChild(row);
+          for (const icon of table.querySelectorAll('.f4-sort-icon')) icon.classList.remove('active');
+          th.querySelector('.f4-sort-icon[data-dir="' + (sortAsc ? 'asc' : 'desc') + '"]').classList.add('active');
+        });
+      }
+    </script>
   </body>
   </html>
   `;

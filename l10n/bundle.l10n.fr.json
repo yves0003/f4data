@@ -91,5 +91,9 @@
   "List of Figures": "Liste des figures",
   "Table": "Tableau",
   "Figure": "Figure",
-  "[Image unavailable: {0}]": "[Image indisponible : {0}]"
+  "[Image unavailable: {0}]": "[Image indisponible : {0}]",
+  "Key": "Valeur",
+  "Description": "Description",
+  "Note": "Note",
+  "Filter mapping...": "Filtrer le mapping..."
 }

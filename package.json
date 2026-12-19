@@ -7,7 +7,7 @@
     "type": "git",
     "url": "https://github.com/yves0003/f4data.git"
   },
-  "version": "0.9.2",
+  "version": "0.9.3",
   "engines": {
     "vscode": "^1.80.0"
   },
@@ -30,7 +30,7 @@
     {
       "href": "https://yveszendja.com",
       "description": "badge version",
-      "url": "https://img.shields.io/badge/f4data-0.9.2-blue"
+      "url": "https://img.shields.io/badge/f4data-0.9.3-blue"
     }
   ],
   "activationEvents": [
@@ -101,7 +101,11 @@
         },
         "f4data.docx.exportLanguage": {
           "type": "string",
-          "enum": ["auto", "en", "fr"],
+          "enum": [
+            "auto",
+            "en",
+            "fr"
+          ],
           "enumDescriptions": [
             "%config.docx.exportLanguage.enum.auto%",
             "%config.docx.exportLanguage.enum.en%",
@@ -109,6 +113,11 @@
           ],
           "default": "auto",
           "description": "%config.docx.exportLanguage.description%"
+        },
+        "f4data.docx.templatePath": {
+          "type": "string",
+          "default": "",
+          "description": "%config.docx.templatePath.description%"
         }
       }
     },
@@ -371,11 +380,6 @@
           "group": "1_delete"
         },
         {
-          "when": "view == dic-vars && viewItem =~ /^map:/",
-          "command": "f4data.displayMap",
-          "group": "inline@1"
-        },
-        {
           "when": "view == dic-tabs && viewItem == parent_with_docs",
           "command": "f4data.viewDocOnTable",
           "group": "inline@1"
@@ -461,6 +465,7 @@
     "docx": "^9.17.0",
     "github-slugger": "^2.0.0",
     "image-size": "^2.3.0",
+    "js-yaml": "^5.6.0",
     "katex": "^0.16.47",
     "lodash": "^4.17.21",
     "markdown-it": "^14.1.0",

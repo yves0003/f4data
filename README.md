@@ -1,4 +1,4 @@
-![f4data](https://img.shields.io/badge/f4data-0.9.2-blue)
+![f4data](https://img.shields.io/badge/f4data-0.9.3-blue)
 
 # f4data — Data Dictionary for VS Code
 
@@ -12,6 +12,7 @@
 - [Installation](#installation)
 - [Getting Started](#getting-started)
 - [File Format (.rd)](#file-format-rd)
+- [Export to Word](#export-to-word)
 - [Supported File Types](#supported-file-types)
 - [Configuration](#configuration)
 - [Commands](#commands)
@@ -29,9 +30,11 @@ f4data enables seamless data dictionary management within VS Code:
 - 📚 **Navigate Dictionaries** — List and explore multiple dictionaries with ease
 - 📊 **Visualize Tables** — Interactive canvas view with zoom, pan, and intelligent layout
 - 🔍 **Explore Variables** — Browse all columns, types, constraints, and mappings per table
-- 📖 **Rich Markdown Documentation** — Attach documentation to dictionaries, tables and variables, rendered with math (KaTeX), adaptive syntax highlighting, task lists, footnotes, emoji, images, copy-to-clipboard code blocks, and cross-links to other tables/variables/mappings (`[[...]]`)
+- 📖 **Rich Markdown Documentation** — Attach documentation to dictionaries, tables and variables, rendered with math (KaTeX), adaptive syntax highlighting, task lists, footnotes, emoji, images, copy-to-clipboard code blocks, a find-in-document search bar, and cross-links to other tables/variables/mappings (`[[...]]`)
+- 📝 **Export to Word** — Turn any documentation page into a polished `.docx`: cover page, native table of contents, list of tables/figures, real editable equations, and optional company-template support
 - 🔗 **Define Relationships** — Create foreign keys and multi-table relationships with visual links
 - 📥 **Export to Excel** — Generate formatted data sheets from your schema definitions
+- 🔍 **Fuzzy & Phonetic Search** — Typo-tolerant search across tables, variables and mappings, with a sounds-alike fallback (e.g. "steerco" ↔ "stirco") when nothing matches exactly
 - 🤖 **AI-Ready Context** — Generate a knowledge base (`knowledge_base.md`) from your dictionaries, or expose them live to any MCP-compatible AI client via the bundled MCP server
 - ⚙️ **Manage Workspace** — Set working directories and persist configuration per dictionary
 - 🔄 **Real-time Updates** — Reload dictionaries on file changes (with refresh command)
@@ -139,6 +142,7 @@ Documentation is rendered in a dedicated preview panel (not VS Code's built-in m
 - **Cross-links** to another table, variable or mapping with `[[DictionaryName.TableName]]`, `[[TableName.VariableName]]` or `[[MappingName]]`
 - **Links to any file or folder** — `[Open folder](../relative/path)` opens it in your OS file explorer; a link to another `.md` file opens it in the same documentation panel; a link to any other file (e.g. `.pdf`, `.xlsx`, `.docx`) opens it with your system's default application
 - **`command:` links** to run `f4data.*` commands or a safe subset of built-in VS Code commands (`workbench.*`, `editor.*`, `vscode.*`, `view.*` with no arguments)
+- **Find in document** — Ctrl+F (or the search icon) opens a find bar with match count and highlighting, scoped to the current doc
 
 Documents opened from different places (sidebar, a table, a variable) that resolve to the same file share a single tab instead of opening duplicates.
 
@@ -219,6 +223,33 @@ ref: table1.column - table2.column
 
 ---
 
+## Export to Word
+
+Any documentation page can be exported to a `.docx` file — click the export icon in the documentation panel's toolbar, or let it save wherever you choose.
+
+- **Cover page** with the doc's title, dictionary name and date
+- **Native Word fields** — table of contents, list of tables and list of figures, all auto-numbered and auto-updating, not a static snapshot
+- **Real equations** — `$inline$` and `$$block$$` LaTeX convert to editable Word equations (via `latexToMath`), not an image or plain text; anything it can't parse falls back to the literal source instead of breaking the export
+- **Table captions** — a `Table: <caption>` paragraph right before or after a markdown table names it in the generated "List of Tables" (the [Pandoc](https://pandoc.org/) convention)
+- **Styling that looks native** — Word's own classic theme colors/fonts, a visible table grid, blue/underlined hyperlinks, single-spaced code blocks — rather than `docx`'s bare defaults
+- **Front matter metadata** — a YAML front matter block at the top of the `.md` file can set a custom `title` and a `history` (version/date/author/changes), rendered as a version-history table on the cover page:
+  ```markdown
+  ---
+  title: User Guide
+  history:
+    - version: "1.0"
+      date: "2024-01-15"
+      author: "Yves"
+      changes: "Initial version"
+  ---
+  ```
+- **Company templates** — point `f4data.docx.templatePath` at a `.docx` template with a `{{content}}` placeholder in its body, and the export is patched into it instead of generated from scratch, keeping the template's own header, footer, logo and styles
+- **Export language** — the text generated inside the `.docx` (titles, captions) can follow VS Code's own display language, or be forced to a specific one via `f4data.docx.exportLanguage`, independently of what language VS Code itself is running in
+
+See [Configuration](#configuration) for the full list of `f4data.docx.*` settings.
+
+---
+
 ## Supported File Types
 
 | Format | Purpose | Status |
@@ -226,6 +257,7 @@ ref: table1.column - table2.column
 | `.rd` | Schema definitions (tables, variables, mappings, relationships) | ✅ Fully supported |
 | `.md` | Documentation (markdown) for tables and dictionaries, rendered in a dedicated panel | ✅ Fully supported |
 | `.pdf`, `.xlsx`, `.docx`, … | Linked from documentation | ✅ Opened with your system's default application |
+| `.docx` | Export target for a documentation page — see [Export to Word](#export-to-word) | ✅ Fully supported |
 
 ---
 
@@ -241,6 +273,12 @@ Access settings via **Preferences > Settings > f4data** (or the ⚙️ gear butt
   - The three color settings accept a hex string; open your `settings.json` as JSON to get a color swatch/picker on them.
 - `f4data.variables.canCreateDoc` — Show the option to create documentation for a variable
 - `f4data.snippets` — Maps a language id to the path of its SAS-style snippets JSON file, e.g. `{ "sas": "/path/to/sas.json", "python": "/path/to/python.json" }`. Overrides the automatic detection (any `.json` file containing the language name, found when adding a dictionary) for that language. Reload the window after changing it.
+- `f4data.docx.includeCoverPage` — Include a cover page when exporting a doc to Word (default: on)
+- `f4data.docx.includeTableOfContents` — Include a table of contents when exporting a doc to Word (default: on)
+- `f4data.docx.includeListOfTables` — Include a list of tables when exporting a doc to Word (default: on)
+- `f4data.docx.includeListOfFigures` — Include a list of figures when exporting a doc to Word (default: on)
+- `f4data.docx.exportLanguage` — Language for the text generated inside an exported `.docx` (`auto`, `en` or `fr`); independent of VS Code's own display language
+- `f4data.docx.templatePath` — Path to a company `.docx` template with a `{{content}}` placeholder; see [Export to Word](#export-to-word)
 
 ### Working Directory
 
@@ -260,8 +298,9 @@ For each dictionary, you can set a **working directory** via:
 | `f4data.exportToExcel` | Export the selected dictionary's schema to Excel |
 | `f4data.exportAllToExcel` | Export every dictionary's schema to Excel |
 | `f4data.generateContext` | Generate a `knowledge_base.md` summarizing all your dictionaries, for use with an AI assistant |
-| `f4data.searchWebview` | Search across a dictionary's tables and variables |
+| `f4data.searchWebview` | Search across a dictionary's tables and variables (fuzzy/phonetic fallback when nothing matches exactly) |
 | `f4data.mapWebview` | Open the interactive table/relationship diagram |
+| `f4data.exportDocToWord` | Export the documentation page currently open in the doc panel to `.docx` |
 | `f4data.openFolder` | Open a folder in your OS file explorer, a `.md` file in the documentation panel, or any other file with its default application |
 | `f4data.openSettings` | Open f4data's settings |
 | `f4data.clickOnDicItem` | Navigate to dictionary item |
@@ -274,7 +313,7 @@ For each dictionary, you can set a **working directory** via:
 f4data can feed your data dictionaries to an AI assistant in two complementary ways:
 
 - **Knowledge base file** — run **f4data: Generate Context** to write a `knowledge_base.md` describing every dictionary (tables, variables, descriptions, enum values, relationships, and links to any extended documentation). Attach it to a chat, or use it as a project rules/Skill/`AGENTS.md` file for any AI coding tool that doesn't support MCP.
-- **MCP server** (`packages/mcp-server`) — a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the same dictionaries live to any MCP-compatible client (Claude Desktop, Claude Code, etc.), through tools such as `list_tables`, `get_table_schema`, `search_variables`, `get_relationships`, `get_enum_values`, `search_enum_values` and `describe_database` — plus `reload_dictionaries` to pick up changes without restarting. It also ships a CLI to generate the same `knowledge_base.md` outside of VS Code.
+- **MCP server** (`packages/mcp-server`) — a [Model Context Protocol](https://modelcontextprotocol.io) server that exposes the same dictionaries live to any MCP-compatible client (Claude Desktop, Claude Code, etc.), through tools such as `list_tables`, `get_table_schema`, `search_variables`, `get_relationships`, `get_enum_values`, `search_enum_values` and `describe_database` — plus `reload_dictionaries` to pick up changes without restarting. `search_variables`/`search_enum_values` fall back to a fuzzy, then phonetic, "did you mean" suggestion (clearly labeled as such, never silently substituted) when nothing matches exactly. It also ships a CLI to generate the same `knowledge_base.md` outside of VS Code.
 
 ---
 
@@ -330,6 +369,8 @@ Found a bug or have a feature request? [Open an issue on GitHub](https://github.
 - [x] Export to Excel
 - [x] Multi-language support (English, French, European Portuguese)
 - [x] AI integration (knowledge base generation, MCP server)
+- [x] Fuzzy & phonetic search fallback
+- [x] Export documentation to Word (cover page, native TOC, equations, company templates)
 - [ ] Advanced search filters
 
 ---

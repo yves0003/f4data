@@ -21,6 +21,9 @@ import {
   LineRuleType,
   BorderStyle,
   WidthType,
+  patchDocument,
+  PatchType,
+  type IPatch,
   type FileChild,
   type NumberingDefinition,
 } from "docx";
@@ -29,6 +32,7 @@ import { imageSize } from "image-size";
 import { existsSync, readFileSync } from "fs";
 import path from "path";
 import { env } from "vscode";
+import { load as loadYaml } from "js-yaml";
 import { applyRevealLinkRule } from "./revealLink";
 
 const MarkdownIt = require("markdown-it");
@@ -42,6 +46,12 @@ export interface DocxExportOptions {
   includeListOfTables: boolean;
   includeListOfFigures: boolean;
   exportLanguage: ExportLanguage;
+  // Path to a company .docx template with a {{content}} placeholder in its
+  // body. When set, the export is patched into that template (keeping its
+  // own header/footer/logo/styles) instead of generating a document from
+  // scratch — see buildWordDocument for why this bypasses the styles/
+  // sections built for the from-scratch path entirely.
+  templatePath?: string;
 }
 
 // The text baked into the exported .docx itself (titles, captions) is
@@ -55,6 +65,11 @@ const DOC_STRINGS = {
   tablePrefix: { en: "Table", fr: "Tableau" },
   figurePrefix: { en: "Figure", fr: "Figure" },
   imageUnavailable: { en: "[Image unavailable: {0}]", fr: "[Image indisponible : {0}]" },
+  versionHistory: { en: "Version History", fr: "Historique des versions" },
+  versionColumn: { en: "Version", fr: "Version" },
+  dateColumn: { en: "Date", fr: "Date" },
+  authorColumn: { en: "Author", fr: "Auteur" },
+  changesColumn: { en: "Changes", fr: "Modifications" },
 } as const satisfies Record<string, Record<ResolvedExportLang, string>>;
 
 function docText(key: keyof typeof DOC_STRINGS, lang: ResolvedExportLang, arg?: string): string {
@@ -84,6 +99,97 @@ const HEADING_LEVELS = [
   HeadingLevel.HEADING_6,
 ];
 
+interface VersionHistoryEntry {
+  version?: string;
+  date?: string;
+  author?: string;
+  changes?: string;
+}
+
+interface DocFrontMatter {
+  title?: string;
+  history?: VersionHistoryEntry[];
+  // The front matter's own top-level fields, unprocessed — used only by the
+  // template path, where each one gets offered as its own named {{field}}
+  // placeholder rather than being baked into a fixed cover block.
+  fields: Record<string, unknown>;
+}
+
+// Best-effort: a doc author's front matter is free-form text they typed by
+// hand, not a trusted machine format — malformed YAML or a value of the
+// wrong shape degrades to "no metadata" rather than aborting the export.
+function parseFrontMatter(raw: string | undefined): DocFrontMatter {
+  if (!raw) {
+    return { fields: {} };
+  }
+  let data: unknown;
+  try {
+    data = loadYaml(raw);
+  } catch {
+    return { fields: {} };
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { fields: {} };
+  }
+  const obj = data as Record<string, unknown>;
+  const result: DocFrontMatter = { fields: obj };
+  if (typeof obj.title === "string" && obj.title.trim()) {
+    result.title = obj.title.trim();
+  }
+  if (Array.isArray(obj.history)) {
+    result.history = obj.history
+      .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === "object")
+      .map((entry) => ({
+        version: typeof entry.version === "string" ? entry.version : String(entry.version ?? ""),
+        date: typeof entry.date === "string" ? entry.date : String(entry.date ?? ""),
+        author: typeof entry.author === "string" ? entry.author : "",
+        changes: typeof entry.changes === "string" ? entry.changes : "",
+      }));
+  }
+  return result;
+}
+
+// A front matter value shaped like "history" — a list of flat objects —
+// rather than a one-off special case just for that field: any such field
+// becomes its own {{field}} table placeholder in a template.
+function isFlatObjectArray(value: unknown): value is Record<string, unknown>[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((entry) => !!entry && typeof entry === "object" && !Array.isArray(entry))
+  );
+}
+
+// Column headers come from the object keys themselves (no per-field
+// translation — this is for arbitrary author-defined front matter fields,
+// unlike the dedicated, labeled version-history table used without a
+// template).
+function buildGenericObjectTable(entries: Record<string, unknown>[]): Table[] {
+  const columns = Object.keys(entries[0]);
+  if (columns.length === 0) {
+    return [];
+  }
+  const headerRow = new TableRow({
+    tableHeader: true,
+    children: columns.map(
+      (col) =>
+        new TableCell({
+          shading: { fill: "F2F2F2" },
+          children: [new Paragraph({ children: [new TextRun({ text: col, bold: true })] })],
+        }),
+    ),
+  });
+  const dataRows = entries.map(
+    (entry) =>
+      new TableRow({
+        children: columns.map(
+          (col) => new TableCell({ children: [new Paragraph({ text: String(entry[col] ?? "") })] }),
+        ),
+      }),
+  );
+  return [new Table({ rows: [headerRow, ...dataRows], width: { size: 100, type: WidthType.PERCENTAGE }, borders: TABLE_GRID_BORDERS })];
+}
+
 const ORDERED_LIST_NUMBERING: NumberingDefinition = {
   reference: "f4data-ordered-list",
   levels: [0, 1, 2].map((level) => ({
@@ -97,6 +203,18 @@ const ORDERED_LIST_NUMBERING: NumberingDefinition = {
 const MAX_IMAGE_WIDTH_PX = 500;
 const SUPPORTED_IMAGE_TYPES = new Set(["png", "jpg", "gif", "bmp"]);
 
+// A bare Table has no visible borders at all — Word's own default for a new
+// table ("Table Grid") is a thin single-line border on every edge.
+const TABLE_GRID_BORDER = { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" };
+const TABLE_GRID_BORDERS = {
+  top: TABLE_GRID_BORDER,
+  bottom: TABLE_GRID_BORDER,
+  left: TABLE_GRID_BORDER,
+  right: TABLE_GRID_BORDER,
+  insideHorizontal: TABLE_GRID_BORDER,
+  insideVertical: TABLE_GRID_BORDER,
+};
+
 type DocxNode = Paragraph | Table;
 
 type Ctx = {
@@ -107,18 +225,21 @@ type Ctx = {
   footnotes: Map<number, DocxNode[]>;
 };
 
-function createExportMarkdownIt() {
+function createExportMarkdownIt(): { md: any; frontMatter: { raw?: string } } {
+  const frontMatter: { raw?: string } = {};
   const md = new MarkdownIt({ html: true, linkify: true })
     .use(require("markdown-it-task-lists"))
     .use(require("markdown-it-footnote"))
-    .use(require("markdown-it-front-matter"), () => {
-      /* stripped, same as the doc panel's own renderer */
+    .use(require("markdown-it-front-matter"), (raw: string) => {
+      // Still stripped from the rendered body, same as the doc panel's own
+      // renderer — just also captured here for title/version-history use.
+      frontMatter.raw = raw;
     })
     .use(require("markdown-it-emoji").full)
     .use(require("@vscode/markdown-it-katex").default);
   applyRevealLinkRule(md);
   md.linkify.set({ fuzzyLink: false });
-  return md;
+  return { md, frontMatter };
 }
 
 function findMatchingClose(
@@ -509,22 +630,50 @@ function convertTable(tokens: any[], ctx: Ctx, caption?: string): DocxNode[] {
     captionChildren.push(new TextRun({ text: ` : ${caption}`, italics: true, size: 18 }));
   }
   const captionParagraph = new Paragraph({ children: captionChildren });
-  // A bare Table has no visible borders at all — Word's own default for a
-  // new table ("Table Grid") is a thin single-line border on every edge.
-  const TABLE_GRID_BORDER = { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" };
   const table = new Table({
     rows,
     width: { size: 100, type: WidthType.PERCENTAGE },
-    borders: {
-      top: TABLE_GRID_BORDER,
-      bottom: TABLE_GRID_BORDER,
-      left: TABLE_GRID_BORDER,
-      right: TABLE_GRID_BORDER,
-      insideHorizontal: TABLE_GRID_BORDER,
-      insideVertical: TABLE_GRID_BORDER,
-    },
+    borders: TABLE_GRID_BORDERS,
   });
   return [captionParagraph, table];
+}
+
+// A version-history table on the cover page, from the doc's own front
+// matter (see parseFrontMatter) rather than from markdown content — the
+// one piece of exported content that comes from outside the doc's body.
+function buildVersionHistoryTable(entries: VersionHistoryEntry[], lang: ResolvedExportLang): FileChild[] {
+  const columns: Array<{ key: keyof VersionHistoryEntry; label: string }> = [
+    { key: "version", label: docText("versionColumn", lang) },
+    { key: "date", label: docText("dateColumn", lang) },
+    { key: "author", label: docText("authorColumn", lang) },
+    { key: "changes", label: docText("changesColumn", lang) },
+  ];
+  const headerRow = new TableRow({
+    tableHeader: true,
+    children: columns.map(
+      (col) =>
+        new TableCell({
+          shading: { fill: "F2F2F2" },
+          children: [new Paragraph({ children: [new TextRun({ text: col.label, bold: true })] })],
+        }),
+    ),
+  });
+  const dataRows = entries.map(
+    (entry) =>
+      new TableRow({
+        children: columns.map(
+          (col) => new TableCell({ children: [new Paragraph({ text: entry[col.key] || "" })] }),
+        ),
+      }),
+  );
+  return [
+    new Paragraph({ text: docText("versionHistory", lang), heading: HeadingLevel.HEADING_2 }),
+    new Table({
+      rows: [headerRow, ...dataRows],
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      borders: TABLE_GRID_BORDERS,
+    }),
+  ];
 }
 
 function convertListItem(
@@ -667,9 +816,10 @@ export async function buildWordDocument(
   options: DocxExportOptions,
 ): Promise<Buffer> {
   const raw = existsSync(docPath) ? readFileSync(docPath, "utf-8") : "";
-  const md = createExportMarkdownIt();
+  const { md, frontMatter: frontMatterCapture } = createExportMarkdownIt();
   const env: any = {};
   const allTokens = md.parse(raw, env);
+  const meta = parseFrontMatter(frontMatterCapture.raw);
 
   const ctx: Ctx = {
     docDir: path.dirname(docPath),
@@ -685,13 +835,10 @@ export async function buildWordDocument(
   }
   const bodyChildren = convertTokens(extractTableCaptions(bodyTokens), ctx);
 
-  const title = path.basename(docPath, path.extname(docPath));
-  const sections: any[] = [];
+  const title = meta.title || path.basename(docPath, path.extname(docPath));
 
-  if (options.includeCoverPage) {
-    sections.push({
-      properties: { titlePage: true },
-      children: [
+  const coverChildren: FileChild[] = options.includeCoverPage
+    ? [
         new Paragraph({ text: "", spacing: { before: 2400 } }),
         new Paragraph({ text: title, heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER }),
         new Paragraph({
@@ -704,10 +851,15 @@ export async function buildWordDocument(
           spacing: { before: 200 },
           children: [new TextRun({ text: new Date().toLocaleDateString(), color: "888888", size: 20 })],
         }),
+        ...(meta.history && meta.history.length > 0
+          ? [
+              new Paragraph({ text: "", spacing: { before: 600 } }),
+              ...buildVersionHistoryTable(meta.history, ctx.lang),
+            ]
+          : []),
         new Paragraph({ children: [new PageBreak()] }),
-      ],
-    });
-  }
+      ]
+    : [];
 
   const frontMatter: FileChild[] = [];
   if (options.includeTableOfContents) {
@@ -733,6 +885,44 @@ export async function buildWordDocument(
       new TableOfContents(title, { captionLabelIncludingNumbers: "Figure", hyperlink: true }),
       new Paragraph({ children: [new PageBreak()] }),
     );
+  }
+
+  // A company template keeps its own header/footer/logo/styles — we only
+  // ever fill in the single {{content}} spot it defines, as one continuous
+  // flow (no separate sections/page-numbering-restart: those are a property
+  // of the template's own section structure, not something a patch can add).
+  if (options.templatePath && existsSync(options.templatePath)) {
+    // Unlike the from-scratch path, a template owns its own cover-page
+    // layout — {{content}} holds only the TOC/lists/body, and every other
+    // front matter field is offered as its own named placeholder instead of
+    // being folded into a fixed title/subtitle/history block.
+    const patches: Record<string, IPatch> = {
+      content: { type: PatchType.DOCUMENT, children: [...frontMatter, ...bodyChildren] },
+    };
+    for (const [key, value] of Object.entries(meta.fields)) {
+      if (key === "content") {
+        continue; // reserved for the generated TOC/lists/body
+      }
+      if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+        patches[key] = { type: PatchType.PARAGRAPH, children: [new TextRun(String(value))] };
+      } else if (isFlatObjectArray(value)) {
+        const tableBlock = buildGenericObjectTable(value);
+        if (tableBlock.length > 0) {
+          patches[key] = { type: PatchType.DOCUMENT, children: tableBlock };
+        }
+      }
+    }
+    const patched = await patchDocument({
+      outputType: "nodebuffer",
+      data: readFileSync(options.templatePath),
+      patches,
+    });
+    return patched;
+  }
+
+  const sections: any[] = [];
+  if (options.includeCoverPage) {
+    sections.push({ properties: { titlePage: true }, children: coverChildren });
   }
 
   const dictHeader = () =>

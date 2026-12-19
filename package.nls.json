@@ -12,6 +12,7 @@
   "config.docx.exportLanguage.enum.auto": "Follow VS Code's display language",
   "config.docx.exportLanguage.enum.en": "English",
   "config.docx.exportLanguage.enum.fr": "Français",
+  "config.docx.templatePath.description": "Path to a company .docx template with a {{content}} placeholder in its body. When set, the export is inserted into that template (keeping its own header, footer, logo and styles) instead of generating a document from scratch.",
   "command.generateContext.title": "Generate Context",
   "command.openSettings.title": "Open Settings",
   "command.configureMcp.title": "f4data: Configure MCP Server",

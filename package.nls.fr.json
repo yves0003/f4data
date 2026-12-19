@@ -12,6 +12,7 @@
   "config.docx.exportLanguage.enum.auto": "Suivre la langue d'affichage de VS Code",
   "config.docx.exportLanguage.enum.en": "English",
   "config.docx.exportLanguage.enum.fr": "Français",
+  "config.docx.templatePath.description": "Chemin vers un modèle .docx de l'entreprise contenant un repère {{content}} dans son corps. Lorsqu'il est renseigné, l'export est inséré dans ce modèle (en conservant son en-tête, son pied de page, son logo et ses styles) plutôt que de générer un document à partir de zéro.",
   "command.generateContext.title": "Générer le contexte",
   "command.openSettings.title": "Ouvrir les paramètres",
   "command.configureMcp.title": "f4data : Configurer le MCP",

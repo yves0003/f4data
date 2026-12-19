@@ -112,14 +112,11 @@ class Variables extends TreeItem {
     const color = cle ? new ThemeColor("charts.blue") : undefined;
     this.iconPath = new ThemeIcon(baseIcon, color);
 
-    // Set command if not mapped
-    if (!hasMapping) {
-      this.command = {
-        title: "",
-        command: "f4data.clickOnVar",
-        arguments: [this],
-      };
-    }
+    // Clicking the row opens whichever thing the icon already hints at —
+    // the mapping panel for a mapped variable, the variable's doc otherwise.
+    this.command = hasMapping
+      ? { title: "", command: "f4data.displayMap", arguments: [this] }
+      : { title: "", command: "f4data.clickOnVar", arguments: [this] };
   }
 }
 
